@@ -92,6 +92,13 @@ const srv = http.createServer((q, r) => {
     const h = (p) => p.evaluate(() => document.documentElement.style.getPropertyValue('--head')); assert.equal(await h(A), '#d6e6d9'); assert.equal(await h(B), '#fbebb8');
     if (shots) await A.screenshot({ path: shots + '/liste-sauge.png' });
   });
+  await step('dernier filtre gardé, propre au téléphone', async () => {
+    const on = (p, name) => p.locator(`button[aria-pressed=true]`, { hasText: name }).waitFor();
+    await btn(A, 'Camille').click(); await btn(A, 'Enfants').click(); await A.reload(); await on(A, 'Camille'); await on(A, 'Enfants'); await on(B, 'Tous');
+    // Une catégorie supprimée entre-temps ne doit pas cacher les tâches.
+    await btn(A, 'Tous').click(); await btn(A, 'Jardin').click(); await btn(B, 'Paramètres').click(); await btn(B, 'Supprimer Jardin').click(); await btn(B, 'Supprimer').click(); await btn(B, 'Retour').click();
+    await on(A, 'Toutes'); await A.reload(); await on(A, 'Toutes'); await seen(A, 'Trier la cave');
+  });
   await step('export', async () => { await btn(A, 'Paramètres').click(); const [d] = await Promise.all([A.waitForEvent('download'), btn(A, 'Exporter les tâches').click()]); const t = fs.readFileSync(await d.path(), 'utf8'); assert.equal(t.split('\r\n').length, 5); assert.match(t, /"Réparer l'étagère";"Non assignée";"Sans catégorie"/); await btn(A, 'Retour').click(); });
   await step('hors ligne : ouverture, ajout, puis envoi au retour', async () => {
     await A.evaluate(() => navigator.serviceWorker.ready); await A.waitForFunction(() => navigator.serviceWorker.controller);

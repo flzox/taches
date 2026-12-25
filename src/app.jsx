@@ -4,6 +4,7 @@ import * as store from './store.js';
 import { WHEN, currentWhen, ends, group, iso, longDay, shortDay } from './dates.js';
 import { THEMES, applyTheme, saveTheme, savedTheme } from './themes.js';
 import { toCsv } from './csv.js';
+import { saveFilters, savedFilters } from './filters.js';
 import { progress, sorted } from './subs.js';
 import { keepUpToDate, setBusy } from './update.js';
 
@@ -42,8 +43,8 @@ function App() {
   const [error, setError] = useState('');
   const [screen, setScreen] = useState('list');
   const [draft, setDraft] = useState(null);
-  const [who, setWho] = useState('all');
-  const [cat, setCat] = useState('all');
+  const [who, setWho] = useState(() => savedFilters().who);
+  const [cat, setCat] = useState(() => savedFilters().cat);
   const [showDone, setShowDone] = useState(false);
   const [toast, setToast] = useState(null);
   const now = useToday();
@@ -128,10 +129,10 @@ function App() {
         <div class="title"><div><h1>Tâches</h1><p>{longDay(now)}{offline && ' · Hors ligne'}</p></div>
           <button type="button" class="icon" aria-label="Paramètres" onClick={() => go('set')}><Icon d={GEAR}><circle cx="12" cy="12" r="3.2" /></Icon></button></div>
         <div class="people">{['all', mySlot, other, 'n'].map((k) => (
-          <button type="button" key={k} aria-pressed={who === k} onClick={() => setWho(k)}>
+          <button type="button" key={k} aria-pressed={who === k} onClick={() => { setWho(k); saveFilters({ who: k, cat }); }}>
             {k === 'all' ? 'Tous' : k === 'n' ? 'Non assignées' : label(k)}</button>))}</div>
       </header>
-      <div class="cats">{cats.map(([k, l]) => <Chip key={k} on={activeCat === k} onClick={() => setCat(k)}>{l}</Chip>)}</div>
+      <div class="cats">{cats.map(([k, l]) => <Chip key={k} on={activeCat === k} onClick={() => { setCat(k); saveFilters({ who, cat: k }); }}>{l}</Chip>)}</div>
       <main class="list">
         {groups.map((g) => (
           <section key={g.key}><h2 class={g.key === 'late' ? 'late' : ''}>{g.label}</h2>
