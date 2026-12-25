@@ -1,0 +1,291 @@
+import { render } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import * as store from './store.js';
+import { WHEN, currentWhen, ends, group, iso, longDay, shortDay } from './dates.js';
+import { THEMES, applyTheme, saveTheme, savedTheme } from './themes.js';
+import { toCsv } from './csv.js';
+import { keepUpToDate, setBusy } from './update.js';
+
+const NONE = 'Sans catégorie';
+const Icon = ({ d, size = 24, w = 2, children }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={w}
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{children}<path d={d} /></svg>
+);
+const GEAR = 'M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2.5H9.9l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4.2l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z';
+const CHECK = 'M5 12.5l4.500 4.500L19 7.500';
+
+const Chip = ({ on, onClick, children }) => (
+  <button type="button" class="chip" aria-pressed={on} onClick={onClick}>{children}</button>
+);
+const Head = ({ title }) => (
+  <header class="bar"><button type="button" class="icon" aria-label="Retour" onClick={() => history.back()}>
+    <Icon d="M15 5l-7 7 7 7" /></button><h1>{title}</h1></header>
+);
+
+function useToday() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const tick = () => setNow((old) => (iso(old) === iso(new Date()) ? old : new Date()));
+    const id = setInterval(tick, 30000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
+  }, []);
+  return now;
+}
+
+function App() {
+  const [user, setUser] = useState(undefined);
+  const [settings, setSettings] = useState(null);
+  const [tasks, setTasks] = useState(null);
+  const [offline, setOffline] = useState(false);
+  const [error, setError] = useState('');
+  const [screen, setScreen] = useState('list');
+  const [draft, setDraft] = useState(null);
+  const [who, setWho] = useState('all');
+  const [cat, setCat] = useState('all');
+  const [showDone, setShowDone] = useState(false);
+  const [toast, setToast] = useState(null);
+  const now = useToday();
+  const e = ends(now);
+  const joining = useRef(false);
+
+  useEffect(() => store.onUser(setUser), []);
+  useEffect(() => {
+    if (!user) return undefined;
+    return store.watch({
+      onSettings: (s, cached) => {
+        if (s) setSettings(s);
+        if (!cached && !store.slotOf(s, user.uid) && !joining.current) {
+          joining.current = true;
+          store.join(user).catch(fail).finally(() => { joining.current = false; });
+        }
+      },
+      onTasks: (t, cached) => { if (t.length || !cached) setTasks(t); setOffline(cached); },
+      onError: fail,
+    });
+  }, [user]);
+  useEffect(() => {
+    const back = () => setScreen(history.state?.screen || 'list');
+    addEventListener('popstate', back);
+    // Après une recharge, on repart de la liste.
+    if (history.state?.screen) history.replaceState(null, '');
+    return () => removeEventListener('popstate', back);
+  }, []);
+  useEffect(() => { scrollTo(0, 0); setBusy(screen !== 'list'); }, [screen]);
+  useEffect(() => {
+    if (!toast) return undefined;
+    const id = setTimeout(setToast, 6000, null);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  function fail(err) {
+    console.error(err);
+    if (err.code === 'not-found') return; // la tâche vient d'être supprimée par l'autre personne
+    if (err.code === 'permission-denied') setError('denied');
+    else if (err.code !== 'unavailable') setToast({ text: "La modification n'a pas pu être enregistrée." });
+  }
+  const go = (s) => { history.pushState({ screen: s }, ''); setScreen(s); };
+  const run = (p) => { p.catch(fail); };
+
+  if (user === undefined) return <Message text="Chargement…" />;
+  if (!user) return <Login />;
+  if (error === 'denied') return <Denied user={user} />;
+  if (!settings || !tasks) return <Message text={navigator.onLine ? 'Chargement…' : 'Connectez-vous à Internet pour la première ouverture.'} />;
+
+  const mySlot = store.slotOf(settings, user.uid) || 'f';
+  const other = mySlot === 'f' ? 'a' : 'f';
+  const label = (k) => ({ b: 'Les deux', n: 'Non assignée' }[k] || settings.names[k] || (k === mySlot ? 'Moi' : 'Autre'));
+  const catName = (id) => settings.cats.find((c) => c.id === id)?.name || NONE;
+  const known = (id) => (settings.cats.some((c) => c.id === id) ? id : '');
+  const ctx = { settings, tasks, e, mySlot, other, label, catName, known, run, setToast, user };
+
+  if (screen === 'form' && draft) {
+    return <Form {...ctx} draft={draft} setDraft={setDraft} />;
+  }
+  if (screen === 'set') return <Settings {...ctx} />;
+
+  const activeCat = cat === 'all' || cat === '' || known(cat) ? cat : 'all';
+  const mine = (t) => who === 'all' || t.who === who || (t.who === 'b' && who !== 'n');
+  const seen = tasks.filter((t) => mine(t) && (activeCat === 'all' || known(t.cat) === activeCat));
+  const todo = seen.filter((t) => !t.done);
+  const done = seen.filter((t) => t.done).sort((a, b) => (b.doneAt?.seconds || 0) - (a.doneAt?.seconds || 0));
+  const groups = group(todo, e);
+  if (showDone && done.length) groups.push({ key: 'done', label: 'Fait', items: done });
+
+  const open = (t) => { setDraft({ ...t, cat: known(t.cat), when: currentWhen(t, e) }); go('form'); };
+  const add = () => {
+    const last = settings.cats[settings.cats.length - 1]?.id || '';
+    setDraft({ id: null, title: '', who: who === 'all' ? 'n' : who, cat: activeCat === 'all' ? last : activeCat, when: '', due: '' });
+    go('form');
+  };
+  const cats = [['all', 'Toutes'], ...settings.cats.map((c) => [c.id, c.name])];
+  if (activeCat === '' || tasks.some((t) => !known(t.cat))) cats.push(['', NONE]);
+
+  return (
+    <div class="page">
+      <header class="top">
+        <div class="title"><div><h1>À la maison</h1><p>{longDay(now)}{offline && ' · Hors ligne'}</p></div>
+          <button type="button" class="icon" aria-label="Paramètres" onClick={() => go('set')}><Icon d={GEAR}><circle cx="12" cy="12" r="3.2" /></Icon></button></div>
+        <div class="people">{['all', mySlot, other, 'n'].map((k) => (
+          <button type="button" key={k} aria-pressed={who === k} onClick={() => setWho(k)}>
+            {k === 'all' ? 'Tous' : k === 'n' ? 'Non assignées' : label(k)}</button>))}</div>
+      </header>
+      <div class="cats">{cats.map(([k, l]) => <Chip key={k} on={activeCat === k} onClick={() => setCat(k)}>{l}</Chip>)}</div>
+      <main class="list">
+        {groups.map((g) => (
+          <section key={g.key}><h2 class={g.key === 'late' ? 'late' : ''}>{g.label}</h2>
+            {g.items.map((t) => (
+              <div class={'task' + (t.done ? ' done' : '')} key={t.id}>
+                <button type="button" class="tick" aria-label={(t.done ? 'Remettre à faire : ' : 'Marquer comme fait : ') + t.title}
+                  onClick={() => run(store.setDone(t.id, !t.done))}><span><Icon d={CHECK} size={16} w={3.2} /></span></button>
+                <button type="button" class="body" onClick={() => open(t)}><b>{t.title}</b>
+                  <span>{t.due && (currentWhen(t, e) === 'date' || t.due < e.today) ? shortDay(t.due, e) + ' · ' : ''}{catName(t.cat)}</span></button>
+                <span class={'who ' + t.who}>{label(t.who)}</span>
+              </div>))}
+          </section>))}
+        {!todo.length && <p>{tasks.length ? 'Rien à faire ici.' : 'Aucune tâche pour le moment. Touchez + pour ajouter la première.'}</p>}
+        {done.length > 0 && <button type="button" class="link" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
+          {showDone ? 'Masquer' : 'Voir'} les tâches faites ({done.length})</button>}
+      </main>
+      <button type="button" class="plus" aria-label="Ajouter une tâche" onClick={add}><Icon d="M12 5v14M5 12h14" size={26} w={2.4} /></button>
+      {toast && <div class="toast" role="status"><span>{toast.text}</span>
+        {toast.undo && <button type="button" onClick={() => { toast.undo(); setToast(null); }}>Annuler</button>}</div>}
+    </div>
+  );
+}
+
+function Form({ settings, tasks, e, mySlot, other, label, run, setToast, draft: d, setDraft }) {
+  const [missing, setMissing] = useState(false);
+  const input = useRef(null);
+  const set = (o) => setDraft({ ...d, ...o });
+  useEffect(() => { if (!d.id) input.current?.focus(); }, []);
+  const save = (ev) => {
+    ev.preventDefault();
+    if (!d.title.trim()) { setMissing(true); input.current?.focus(); return; }
+    run(store.saveTask(d));
+    history.back();
+  };
+  const remove = () => {
+    const old = tasks.find((t) => t.id === d.id);
+    if (old) {
+      run(store.removeTask(d.id));
+      setToast({ text: 'Tâche supprimée.', undo: () => run(store.restoreTask(old)) });
+    }
+    history.back();
+  };
+  const Group = ({ name, options, value, pick }) => (
+    <div role="group" aria-label={name} class="field"><span class="label">{name}</span>
+      <div class="chips">{options.map(([k, l]) => <Chip key={k} on={value === k} onClick={() => pick(k)}>{l}</Chip>)}</div></div>
+  );
+  return (
+    <form class="page" onSubmit={save}>
+      <Head title={d.id ? 'Modifier la tâche' : 'Nouvelle tâche'} />
+      <div class="fields">
+        <div class="field"><label class="label" for="titre">Tâche</label>
+          <input id="titre" ref={input} type="text" maxLength={200} autocomplete="off" enterkeyhint="done" value={d.title} placeholder="Que faut-il faire ?"
+            aria-invalid={missing} onInput={(ev) => { setMissing(false); set({ title: ev.currentTarget.value }); }} />
+          {missing && <p class="error" role="alert">Écrivez d'abord ce qu'il faut faire.</p>}</div>
+        {Group({ name: 'Pour qui', value: d.who, options: [mySlot, other, 'b', 'n'].map((k) => [k, label(k)]), pick: (k) => set({ who: k }) })}
+        {Group({ name: 'Catégorie', value: d.cat, options: [...settings.cats.map((c) => [c.id, c.name]), ['', NONE]], pick: (k) => set({ cat: k }) })}
+        {Group({ name: 'Échéance', value: d.when, options: WHEN, pick: (k) => set({ when: k, due: k === 'date' ? d.due || e.today : e[k] || '' }) })}
+        {d.when === 'date' && <div><label class="small" for="jour">Date précise</label>
+          <input id="jour" type="date" value={d.due} onInput={(ev) => ev.currentTarget.value && set({ due: ev.currentTarget.value })} /></div>}
+      </div>
+      <div class="actions">
+        {d.id && <button type="button" class="delete" onClick={remove}>Supprimer</button>}
+        <button type="submit" class="primary">Enregistrer</button></div>
+    </form>
+  );
+}
+
+function NameField({ id, text, value, onSave }) {
+  const [v, setV] = useState(null); // null : on affiche la valeur partagée
+  return (<div><label class="small" for={id}>{text}</label>
+    <input id={id} type="text" maxLength={20} autocomplete="off" value={v ?? value} onInput={(ev) => setV(ev.currentTarget.value)}
+      onChange={() => { if (v !== null && v.trim() && v.trim() !== value) onSave(v); setV(null); }} /></div>);
+}
+
+function Settings({ settings, tasks, mySlot, other, label, catName, known, run, user }) {
+  const [theme, setTheme] = useState(savedTheme);
+  const [asking, setAsking] = useState('');
+  const [name, setName] = useState('');
+  const [problem, setProblem] = useState('');
+  const [leaving, setLeaving] = useState('');
+  const addCat = (ev) => {
+    ev.preventDefault();
+    const n = name.trim();
+    if (!n) return;
+    if (['Toutes', NONE, ...settings.cats.map((c) => c.name)].some((c) => c.toLowerCase() === n.toLowerCase())) { setProblem('Cette catégorie existe déjà.'); return; }
+    run(store.addCat(n));
+    setName('');
+  };
+  const exportAll = () => {
+    const csv = toCsv(tasks.map((t) => [t.title, label(t.who), catName(t.cat), t.due, t.done ? 'oui' : 'non']));
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `taches-${iso(new Date())}.csv` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  const leave = async () => {
+    setLeaving('Déconnexion…');
+    if (!(await store.leave())) setLeaving('Des modifications attendent Internet. Réessayez une fois connecté.');
+  };
+  return (
+    <div class="page"><Head title="Paramètres" />
+      <div class="settings">
+        <section><h2>Prénoms</h2>
+          <NameField id="moi" text="Mon prénom" value={settings.names[mySlot]} onSave={(v) => run(store.setName(mySlot, v))} />
+          <NameField id="autre" text="Prénom de l'autre personne" value={settings.names[other]} onSave={(v) => run(store.setName(other, v))} /></section>
+        <section><h2>Couleur</h2>
+          <div class="themes">{THEMES.map((t) => (
+            <button type="button" key={t.id} aria-pressed={theme.id === t.id} style={{ background: t.head, color: t.ink, borderColor: theme.id === t.id ? t.ink : t.head }}
+              onClick={() => { saveTheme(t); setTheme(t); }}><span>{t.name}</span>{theme.id === t.id && <Icon d={CHECK} size={18} w={3.200} />}</button>))}</div>
+          <p class="small">Ce choix ne change que ce téléphone.</p></section>
+        <section><h2>Catégories</h2>
+          <div>{settings.cats.map((c) => {
+            const n = tasks.filter((t) => known(t.cat) === c.id).length;
+            return (<div class="cat" key={c.id}><div class="row"><div><b>{c.name}</b><span class="small">{n ? `${n} tâche${n > 1 ? 's' : ''}` : 'Aucune tâche'}</span></div>
+              {asking !== c.id && <button type="button" class="danger" aria-label={'Supprimer ' + c.name} onClick={() => setAsking(c.id)}>Supprimer</button>}</div>
+              {asking === c.id && <div class="ask"><p>Supprimer « {c.name} » ? {n > 1 ? `Ses ${n} tâches seront gardées dans « ${NONE} ».` : n ? `Sa tâche sera gardée dans « ${NONE} ».` : "Aucune tâche ne l'utilise."}</p>
+                <div><button type="button" onClick={() => setAsking('')}>Garder</button>
+                  <button type="button" class="yes" onClick={() => { run(store.removeCat(c)); setAsking(''); }}>Supprimer</button></div></div>}</div>);
+          })}</div>
+          <form class="new" onSubmit={addCat}><input aria-label="Nouvelle catégorie" placeholder="Nouvelle catégorie" maxLength={24} autocomplete="off" value={name}
+            onInput={(ev) => { setName(ev.currentTarget.value); setProblem(''); }} /><button type="submit" class="primary">Créer</button></form>
+          {problem && <p class="error" role="alert">{problem}</p>}</section>
+        <section><h2>Copie de secours</h2><button type="button" class="outline" onClick={exportAll}>Exporter les tâches</button>
+          <p class="small">Enregistre sur ce téléphone un fichier à ouvrir avec Google Sheets.</p></section>
+        <section><h2>Compte</h2><p class="small">{user.email}</p>
+          <button type="button" class="outline" onClick={leave}>Se déconnecter</button>
+          {leaving && <p class="small" role="status">{leaving}</p>}</section>
+      </div></div>
+  );
+}
+
+const Message = ({ text, children }) => <div class="center"><h1>À la maison</h1><p>{text}</p>{children}</div>;
+
+function Login() {
+  const [msg, setMsg] = useState('');
+  const start = () => {
+    setMsg('');
+    store.signIn().catch((err) => {
+      console.error(err);
+      if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(err.code)) return;
+      setMsg(err.code === 'auth/popup-blocked' ? 'La fenêtre de connexion a été bloquée. Autorisez-la, puis réessayez.'
+        : err.code === 'auth/network-request-failed' ? 'Pas de connexion Internet. Réessayez plus tard.'
+          : `La connexion n'a pas abouti (${err.code || 'erreur inconnue'}).`);
+    });
+  };
+  return (<Message text="Les tâches de la maison, à deux."><button type="button" class="primary" onClick={start}>Se connecter avec Google</button>
+    {msg && <p class="error" role="alert">{msg}</p>}</Message>);
+}
+
+const Denied = ({ user }) => (
+  <Message text={`Le compte ${user.email} n'a pas accès à ces tâches.`}>
+    <button type="button" class="primary" onClick={() => store.leave()}>Changer de compte</button>
+    <button type="button" class="outline" onClick={() => location.reload()}>Réessayer</button></Message>
+);
+
+applyTheme(savedTheme());
+render(<App />, document.getElementById('app'));
+keepUpToDate();

@@ -1,0 +1,93 @@
+// Deux téléphones simulés sur la version d'essai (essai/), avec la base d'essai locale démarrée.
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
+const root = path.join(__dirname, '../essai'), shots = process.argv[2];
+const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+let extra = '';
+const srv = http.createServer((q, r) => {
+  let f = q.url.split('?')[0].replace('/taches/', '/'); if (f === '/') f = '/index.html';
+  try { let b = fs.readFileSync(root + f); if (f === '/sw.js') b = b + extra; r.writeHead(200, { 'content-type': types[path.extname(f)] || '', 'cache-control': 'max-age=600' }); r.end(b); } catch { r.writeHead(404); r.end(); }
+});
+(async () => {
+  await fetch('http://127.0.0.1:8080/emulator/v1/projects/taches-9275c/databases/(default)/documents', { method: 'DELETE' });
+  await new Promise((r) => srv.listen(5055, r));
+  const url = 'http://127.0.0.1:5055/taches/';
+  const b = await chromium.launch(); const errors = [];
+  const phone = async (email, name, width = 390) => {
+    const c = await b.newContext({ viewport: { width, height: 800 }, locale: 'fr-FR', timezoneId: 'Europe/Paris', isMobile: true, hasTouch: true, acceptDownloads: true });
+    const p = await c.newPage(); p.setDefaultTimeout(8000);
+    p.on('pageerror', (e) => errors.push(email + ' ' + e)); p.on('console', (m) => m.type() === 'error' && errors.push(email + ' ' + m.text().slice(0, 200)));
+    await p.goto(url); await p.getByRole('button', { name: 'Se connecter avec Google' }).waitFor();
+    if (shots) await p.screenshot({ path: shots + '/connexion.png' });
+    await p.evaluate(([e, n]) => window.essaiConnexion(e, n), [email, name]);
+    return p;
+  };
+  const step = async (n, f) => { await f(); console.log('ok', n); };
+  const btn = (p, name, exact = true) => p.getByRole('button', { name, exact });
+  const seen = (p, t) => p.getByText(t, { exact: true }).first().waitFor();
+  const gone = (p, t) => p.getByText(t, { exact: true }).first().waitFor({ state: 'detached' });
+  const add = async (p, title, ...chips) => { await btn(p, 'Ajouter une tâche').click(); await p.getByLabel('Tâche', { exact: true }).fill(title); for (const c of chips) await btn(p, c).click(); await btn(p, 'Enregistrer').click(); await seen(p, title); };
+  const A = await phone('un@exemple.fr', 'Sacha Test'); await btn(A, 'Ajouter une tâche').waitFor();
+  const B = await phone('deux@exemple.fr', 'Alex Test', 360); await btn(B, 'Ajouter une tâche').waitFor();
+
+  await step('prénoms repris du compte, places distinctes', async () => { await btn(A, 'Alex').waitFor(); await btn(B, 'Sacha').waitFor(); });
+  await step("ajout visible chez l'autre", async () => {
+    await add(A, 'Acheter du pain', 'Sacha', "Aujourd'hui"); await seen(B, 'Acheter du pain');
+    await add(B, "Réparer l'étagère", 'Travaux', 'Ce mois-ci'); await seen(A, "Réparer l'étagère");
+    await add(A, 'Ranger la chambre', 'Les deux', 'Enfants', 'La semaine prochaine'); await seen(B, 'Ranger la chambre');
+    await add(A, 'Trier la cave', 'Alex', 'Date précise'); await seen(B, 'Trier la cave');
+  });
+  await step('titre vide refusé', async () => { await btn(A, 'Ajouter une tâche').click(); await btn(A, 'Enregistrer').click(); await A.getByRole('alert').waitFor(); await btn(A, 'Retour').click(); });
+  await step('filtres', async () => {
+    await btn(A, 'Alex').click(); await gone(A, 'Acheter du pain'); await seen(A, 'Ranger la chambre');
+    await btn(A, 'Non assignées').click(); await gone(A, 'Ranger la chambre'); await seen(A, "Réparer l'étagère");
+    await btn(A, 'Tous').click(); await btn(A, 'Enfants').click(); await gone(A, 'Acheter du pain'); await btn(A, 'Toutes').click();
+  });
+  if (shots) { await A.screenshot({ path: shots + '/liste.png' }); await B.screenshot({ path: shots + '/liste-360.png' }); }
+  await step('modifier', async () => { await A.getByText('Acheter du pain', { exact: true }).click(); if (shots) await A.screenshot({ path: shots + '/fiche.png', fullPage: true }); await A.getByLabel('Tâche', { exact: true }).fill('Acheter du pain et du lait'); await A.keyboard.press('Enter'); await seen(B, 'Acheter du pain et du lait'); });
+  await step('fait / remettre', async () => {
+    await btn(B, 'Marquer comme fait : Acheter du pain et du lait').click(); await gone(A, 'Acheter du pain et du lait');
+    await btn(A, 'Voir les tâches faites (1)').click(); await btn(A, 'Remettre à faire : Acheter du pain et du lait').click();
+    await btn(B, 'Marquer comme fait : Acheter du pain et du lait').waitFor();
+  });
+  await step('supprimer puis annuler', async () => {
+    await A.getByText('Trier la cave', { exact: true }).click(); await btn(A, 'Supprimer').click(); await gone(B, 'Trier la cave');
+    if (shots) await A.screenshot({ path: shots + '/annuler.png' });
+    await btn(A, 'Annuler').click(); await seen(B, 'Trier la cave');
+  });
+  await step('bouton retour du téléphone', async () => { await A.getByText('Trier la cave', { exact: true }).click(); await A.goBack(); await btn(A, 'Ajouter une tâche').waitFor(); assert.equal(A.url(), url); });
+  await step('catégories partagées, suppression sans perte', async () => {
+    await btn(A, 'Paramètres').click(); const n = A.getByLabel('Nouvelle catégorie');
+    await n.fill('travaux'); await btn(A, 'Créer').click(); await seen(A, 'Cette catégorie existe déjà.');
+    await n.fill('Jardin'); await btn(A, 'Créer').click(); await btn(B, 'Jardin').waitFor();
+    await btn(A, 'Supprimer Travaux').click(); if (shots) await A.screenshot({ path: shots + '/reglages.png', fullPage: true });
+    await btn(A, 'Supprimer').click(); await btn(B, 'Sans catégorie').click(); await seen(B, "Réparer l'étagère"); await btn(B, 'Toutes').click();
+  });
+  await step('prénom partagé', async () => { const i = A.getByLabel("Prénom de l'autre personne"); await i.fill('Camille'); await i.blur(); await btn(B, 'Camille').waitFor(); });
+  await step('thème propre au téléphone, gardé', async () => {
+    await btn(A, 'Vert sauge').click(); await A.reload(); await btn(A, 'Ajouter une tâche').waitFor();
+    const h = (p) => p.evaluate(() => document.documentElement.style.getPropertyValue('--head')); assert.equal(await h(A), '#d6e6d9'); assert.equal(await h(B), '#fbebb8');
+    if (shots) await A.screenshot({ path: shots + '/liste-sauge.png' });
+  });
+  await step('export', async () => { await btn(A, 'Paramètres').click(); const [d] = await Promise.all([A.waitForEvent('download'), btn(A, 'Exporter les tâches').click()]); const t = fs.readFileSync(await d.path(), 'utf8'); assert.equal(t.split('\r\n').length, 5); assert.match(t, /"Réparer l'étagère";"Non assignée";"Sans catégorie"/); await btn(A, 'Retour').click(); });
+  await step('hors ligne : ouverture, ajout, puis envoi au retour', async () => {
+    await A.evaluate(() => navigator.serviceWorker.ready); await A.waitForFunction(() => navigator.serviceWorker.controller);
+    // Le mode hors ligne ne coupe pas la base d'essai locale : on bloque aussi ses adresses.
+    await A.context().setOffline(true); await A.reload(); await seen(A, 'Trier la cave'); await A.getByText('Hors ligne').waitFor();
+    await add(A, 'Ajout hors ligne'); await A.context().setOffline(false); await B.getByText('Ajout hors ligne', { exact: true }).waitFor({ timeout: 40000 });
+  });
+  await step('mise à jour : attend la fin de la saisie, puis se recharge seule', async () => {
+    await B.evaluate(() => navigator.serviceWorker.ready); await B.reload(); await btn(B, 'Ajouter une tâche').click(); await B.getByLabel('Tâche', { exact: true }).fill('Saisie en cours');
+    await B.evaluate(() => { window.marque = 1; }); extra = '\n// v2'; await B.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
+    await B.waitForTimeout(1500); assert.equal(await B.getByLabel('Tâche', { exact: true }).inputValue(), 'Saisie en cours'); assert.equal(await B.evaluate(() => window.marque), 1);
+    await btn(B, 'Enregistrer').click(); await B.waitForFunction(() => !window.marque); await seen(B, 'Saisie en cours'); await seen(A, 'Saisie en cours');
+  });
+  await step('compte non autorisé', async () => { const C = await phone('intrus@exemple.fr', 'Intrus'); await C.getByText("n'a pas accès").waitFor(); if (shots) await C.screenshot({ path: shots + '/refus.png' }); assert.equal(await C.getByText('Trier la cave').count(), 0); });
+  await step('déconnexion efface la copie locale', async () => {
+    await btn(B, 'Paramètres').click(); await Promise.all([B.waitForEvent('load'), btn(B, 'Se déconnecter').click()]); await btn(B, 'Se connecter avec Google').waitFor();
+    assert.ok(!(await B.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).some((n) => n.startsWith('firestore/')));
+  });
+  await step('aucun débordement en largeur', async () => { assert.ok(await A.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); });
+  console.log('messages console :', [...new Set(errors)]);
+  await b.close(); srv.close();
+})().catch((e) => { console.error('ECHEC', e); process.exit(1); });

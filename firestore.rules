@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function autorise() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in ['ADRESSE_1', 'ADRESSE_2'];
+    }
+    match /foyer/reglages {
+      allow read, create, update: if autorise();
+    }
+    match /taches/{id} {
+      allow read, delete: if autorise();
+      allow create, update: if autorise()
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 200;
+    }
+  }
+}

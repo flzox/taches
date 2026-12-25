@@ -1,0 +1,18 @@
+# À la maison
+
+Liste de tâches partagée entre deux personnes. Site statique (Preact), données dans Firebase (Firestore), connexion Google.
+
+- `npm ci && npm run build` construit le site dans `docs/`, à servir par GitHub Pages (branche principale, dossier `/docs`).
+- `firestore.rules` : règles d'accès. Remplacer `ADRESSE_1` et `ADRESSE_2` dans la console Firebase, jamais dans ce dépôt.
+- Le domaine du site doit figurer dans Firebase > Authentication > Paramètres > Domaines autorisés.
+- La configuration dans `src/firebase-config.js` est publique par nature : ce sont les règles qui protègent les tâches.
+
+## Essais
+
+`npm test` vérifie les dates. `tests/regles.test.mjs` et `tests/parcours.cjs` demandent `node build.mjs --essai`, Playwright
+et les émulateurs Firebase (Auth 9099, Firestore 8080) avec les adresses `un@exemple.fr` et `deux@exemple.fr`.
+
+## Changer l'appli sans perdre de tâches
+
+Ne jamais renommer ni supprimer un champ existant de `taches` ou de `foyer/reglages` : en ajouter un nouveau, avec une valeur par
+défaut à la lecture. L'autre téléphone peut garder l'ancienne version quelques heures.

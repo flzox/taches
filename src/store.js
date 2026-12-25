@@ -1,0 +1,91 @@
+// Tout ce qui parle à Firebase.
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, connectAuthEmulator, signInWithCredential,
+} from 'firebase/auth';
+import {
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, updateDoc,
+  deleteDoc, runTransaction, arrayUnion, arrayRemove, serverTimestamp, connectFirestoreEmulator, waitForPendingWrites,
+  terminate, clearIndexedDbPersistence,
+} from 'firebase/firestore';
+import { firebaseConfig } from './firebase-config.js';
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+auth.languageCode = 'fr';
+const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+
+if (__ESSAI__) { // uniquement dans la version d'essai locale, retiré de la version en ligne
+  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  window.essaiConnexion = (email, name) => signInWithCredential(auth, GoogleAuthProvider.credential(
+    JSON.stringify({ sub: email, email, email_verified: true, name })));
+}
+
+const settingsRef = doc(db, 'foyer', 'reglages');
+const tasksRef = collection(db, 'taches');
+const STARTING_CATS = [
+  { id: 'travaux', name: 'Travaux' }, { id: 'enfants', name: 'Enfants' }, { id: 'quotidien', name: 'Vie quotidienne' },
+];
+
+export const onUser = (cb) => onAuthStateChanged(auth, cb);
+
+export function signIn() {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  return signInWithPopup(auth, provider);
+}
+
+// Efface aussi la copie locale des tâches, après avoir envoyé ce qui attendait encore.
+export async function leave() {
+  const sent = await Promise.race([waitForPendingWrites(db).then(() => true), new Promise((r) => setTimeout(r, 5000, false))]);
+  if (!sent) return false;
+  await signOut(auth);
+  try { await terminate(db); await clearIndexedDbPersistence(db); } catch { /* un autre onglet est ouvert */ }
+  location.reload();
+  return true;
+}
+
+// Chaque compte occupe une des deux places (f ou a). La première connexion prend la place libre.
+export const slotOf = (settings, uid) => ['f', 'a'].find((k) => settings?.uids?.[k] === uid) || null;
+
+export function join(user) {
+  const first = (user.displayName || '').trim().split(/\s+/)[0].slice(0, 20);
+  return runTransaction(db, async (tx) => {
+    const snap = await tx.get(settingsRef);
+    const s = snap.data() || { version: 1, names: { f: '', a: '' }, uids: { f: '', a: '' }, cats: STARTING_CATS };
+    if (slotOf(s, user.uid)) return;
+    const k = ['f', 'a'].find((x) => !s.uids[x]);
+    if (!k) { if (!snap.exists()) tx.set(settingsRef, s); return; }
+    const names = { ...s.names, [k]: s.names[k] || first };
+    const uids = { ...s.uids, [k]: user.uid };
+    if (snap.exists()) tx.update(settingsRef, { names, uids }); else tx.set(settingsRef, { ...s, names, uids });
+  });
+}
+
+export function watch({ onSettings, onTasks, onError }) {
+  const opt = { includeMetadataChanges: true };
+  const stops = [
+    onSnapshot(settingsRef, opt, (s) => onSettings(s.data() || null, s.metadata.fromCache), onError),
+    onSnapshot(tasksRef, opt, (q) => onTasks(
+      q.docs.map((d) => ({ who: 'n', cat: '', when: '', due: '', done: false, title: '', ...d.data({ serverTimestamps: 'estimate' }), id: d.id })),
+      q.metadata.fromCache), onError),
+  ];
+  return () => stops.forEach((f) => f());
+}
+
+const fields = ({ title, who, cat, when, due }) => ({ title: title.trim(), who, cat, when, due });
+
+export function saveTask(t) {
+  return t.id
+    ? setDoc(doc(tasksRef, t.id), { ...fields(t), updatedAt: serverTimestamp() }, { merge: true })
+    : setDoc(doc(tasksRef), { ...fields(t), done: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+}
+export const setDone = (id, done) => updateDoc(doc(tasksRef, id), { done, doneAt: done ? serverTimestamp() : null, updatedAt: serverTimestamp() });
+export const removeTask = (id) => deleteDoc(doc(tasksRef, id));
+export const restoreTask = ({ id, ...t }) => setDoc(doc(tasksRef, id), t);
+
+export const setName = (slot, name) => updateDoc(settingsRef, { ['names.' + slot]: name.trim() });
+export const addCat = (name) => updateDoc(settingsRef, { cats: arrayUnion({ id: doc(tasksRef).id, name }) });
+// Les tâches ne sont pas modifiées : une catégorie inconnue s'affiche « Sans catégorie ».
+export const removeCat = (cat) => updateDoc(settingsRef, { cats: arrayRemove(cat) });
