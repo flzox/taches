@@ -7,6 +7,8 @@ Liste de tâches partagée entre deux personnes. Site statique (Preact), donnée
 - Le domaine du site doit figurer dans Firebase > Authentication > Paramètres > Domaines autorisés.
 - La configuration dans `src/firebase-config.js` est publique par nature : ce sont les règles qui protègent les tâches.
 
+Une tâche peut porter `subs`, `{ id: { title, done, order } }` ; les plus anciennes ne l'ont pas.
+
 ## Essais
 
 `npm test` vérifie les dates. `tests/regles.test.mjs` et `tests/parcours.cjs` demandent `node build.mjs --essai`, Playwright

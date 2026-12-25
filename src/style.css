@@ -31,10 +31,13 @@ b { font-weight: 500; }
 .done b { text-decoration: line-through; }
 .body { flex: 1; min-width: 0; min-height: 48px; padding: 10px 0; text-align: left; }
 .body b, .body span { display: block; overflow-wrap: anywhere; }
+.body small { font-size: inherit; white-space: nowrap; }
 .body span, .small { font-size: 14px; color: var(--mute); }
 .who { flex: none; max-width: 112px; margin-left: 8px; padding: 5px 10px; border-radius: 8px; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who.f { background: #e1eaf7; color: #2b4a7d; } .who.a { background: #f8e1e6; color: #85364f; }
 .who.b { background: #e9e4f0; color: #4a3d63; } .who.n { color: var(--mute); }
+.sub b { flex: 1; min-width: 0; padding: 10px 0; overflow-wrap: anywhere; }
+.sub .icon { color: var(--mute); }
 .link { align-self: flex-start; min-height: 48px; padding: 0; font-weight: 600; }
 .plus { position: fixed; right: max(20px, calc(50vw - 240px)); bottom: calc(24px + env(safe-area-inset-bottom)); width: 56px; height: 56px; padding: 0; border-radius: 28px; background: var(--ink); color: #fff; display: grid; place-items: center; box-shadow: 0 4px 14px rgb(30 30 50 / .28); }
 .toast { position: fixed; left: max(16px, calc(50vw - 244px)); right: max(92px, calc(50vw - 168px)); bottom: calc(24px + env(safe-area-inset-bottom)); min-height: 56px; padding: 4px 8px 4px 16px; border-radius: 14px; background: var(--ink); color: #fff; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -67,6 +70,7 @@ input::placeholder { color: var(--mute); opacity: 1; }
 .ask button { flex: 1; min-height: 48px; border: 1px solid; border-radius: 12px; font-weight: 600; }
 .ask .yes { border-color: var(--danger); background: var(--danger); color: #fff; }
 .new { display: flex; gap: 8px; } .new .primary { min-height: 52px; border-radius: 12px; }
+.new .outline { flex: none; padding: 0 14px; }
 .outline { min-height: 52px; padding: 0 20px; border: 1.5px solid; border-radius: 12px; font-weight: 600; }
 .center { max-width: 420px; min-height: 100dvh; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; justify-content: center; gap: 16px; }
 .center h1 { font-size: 34px; line-height: 1.15; letter-spacing: -.02em; }

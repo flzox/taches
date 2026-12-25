@@ -6,7 +6,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, updateDoc,
   deleteDoc, runTransaction, arrayUnion, arrayRemove, serverTimestamp, connectFirestoreEmulator, waitForPendingWrites,
-  terminate, clearIndexedDbPersistence,
+  terminate, clearIndexedDbPersistence, deleteField,
 } from 'firebase/firestore';
 import { firebaseConfig } from './firebase-config.js';
 
@@ -79,11 +79,17 @@ const fields = ({ title, who, cat, when, due }) => ({ title: title.trim(), who, 
 export function saveTask(t) {
   return t.id
     ? setDoc(doc(tasksRef, t.id), { ...fields(t), updatedAt: serverTimestamp() }, { merge: true })
-    : setDoc(doc(tasksRef), { ...fields(t), done: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    : setDoc(doc(tasksRef), { ...fields(t), subs: t.subs || {}, done: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
 }
 export const setDone = (id, done) => updateDoc(doc(tasksRef, id), { done, doneAt: done ? serverTimestamp() : null, updatedAt: serverTimestamp() });
 export const removeTask = (id) => deleteDoc(doc(tasksRef, id));
 export const restoreTask = ({ id, ...t }) => setDoc(doc(tasksRef, id), t);
+
+// Sous-tâches : { id: { title, done, order } }. Chaque geste n'écrit que la sienne, pour ne rien écraser chez l'autre personne.
+export const newSub = (title) => [doc(tasksRef).id, { title, done: false, order: Date.now() }];
+export const setSub = (taskId, id, sub) => updateDoc(doc(tasksRef, taskId), { ['subs.' + id]: sub, updatedAt: serverTimestamp() });
+export const setSubDone = (taskId, id, done) => updateDoc(doc(tasksRef, taskId), { [`subs.${id}.done`]: done, updatedAt: serverTimestamp() });
+export const removeSub = (taskId, id) => updateDoc(doc(tasksRef, taskId), { ['subs.' + id]: deleteField(), updatedAt: serverTimestamp() });
 
 export const setName = (slot, name) => updateDoc(settingsRef, { ['names.' + slot]: name.trim() });
 export const addCat = (name) => updateDoc(settingsRef, { cats: arrayUnion({ id: doc(tasksRef).id, name }) });

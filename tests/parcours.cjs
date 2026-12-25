@@ -55,6 +55,29 @@ const srv = http.createServer((q, r) => {
     if (shots) await A.screenshot({ path: shots + '/annuler.png' });
     await btn(A, 'Annuler').click(); await seen(B, 'Trier la cave');
   });
+  await step('sous-tâches', async () => {
+    const line = (p, t) => p.locator('.body b').filter({ hasText: t }); // le titre peut être suivi de « (1/2) »
+    const field = (p) => p.getByLabel('Nouvelle sous-tâche');
+    await line(A, 'Ranger la chambre').click(); // tâche sans sous-tâches au départ
+    for (const s of ['Trier les jouets', 'Changer les draps']) { await field(A).fill(s); await btn(A, 'Ajouter').click(); await seen(A, s); }
+    await field(A).fill("Passer l'aspirateur"); await field(A).press('Enter'); await seen(A, "Passer l'aspirateur");
+    await B.getByRole('button', { name: 'Ranger la chambre (0/3)' }).last().waitFor();
+    // Les deux cochent en même temps, chacun la sienne.
+    await line(B, 'Ranger la chambre').click(); await seen(B, 'Trier les jouets');
+    await Promise.all([btn(A, 'Fait : Trier les jouets').click(), btn(B, 'Fait : Changer les draps').click()]);
+    for (const p of [A, B]) for (const s of ['Trier les jouets', 'Changer les draps']) await p.locator('.sub.done', { hasText: s }).waitFor();
+    if (shots) { await A.screenshot({ path: shots + '/sous-taches.png', fullPage: true }); }
+    await btn(B, 'Enregistrer').click(); await btn(A, 'Retour').click();
+    for (const p of [A, B]) await p.getByText('(2/3)').waitFor();
+    if (shots) await A.screenshot({ path: shots + '/liste-sous-taches.png' });
+    await line(A, 'Ranger la chambre').click(); await btn(A, "Retirer Passer l'aspirateur").click(); await B.getByText('(2/2)').waitFor();
+    await btn(A, 'Supprimer').click(); await line(B, 'Ranger la chambre').waitFor({ state: 'detached' }); await btn(A, 'Annuler').click(); await line(B, 'Ranger la chambre').click();
+    assert.equal(await B.locator('.sub.done').count(), 2, 'annuler rend aussi les sous-tâches'); await btn(B, 'Retour').click();
+    // Nouvelle tâche : une sous-tâche écrite mais pas ajoutée est gardée.
+    await btn(B, 'Ajouter une tâche').click(); await B.getByLabel('Tâche', { exact: true }).fill('Préparer le voyage'); await field(B).fill('Valises'); await btn(B, 'Ajouter').click();
+    await field(B).fill('Billets'); await btn(B, 'Enregistrer').click(); await A.getByText('(0/2)').waitFor();
+    await line(A, 'Préparer le voyage').click(); await btn(A, 'Supprimer').click(); await line(B, 'Préparer le voyage').waitFor({ state: 'detached' });
+  });
   await step('bouton retour du téléphone', async () => { await A.getByText('Trier la cave', { exact: true }).click(); await A.goBack(); await btn(A, 'Ajouter une tâche').waitFor(); assert.equal(A.url(), url); });
   await step('catégories partagées, suppression sans perte', async () => {
     await btn(A, 'Paramètres').click(); const n = A.getByLabel('Nouvelle catégorie');

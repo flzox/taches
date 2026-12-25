@@ -4,6 +4,7 @@ import * as store from './store.js';
 import { WHEN, currentWhen, ends, group, iso, longDay, shortDay } from './dates.js';
 import { THEMES, applyTheme, saveTheme, savedTheme } from './themes.js';
 import { toCsv } from './csv.js';
+import { progress, sorted } from './subs.js';
 import { keepUpToDate, setBusy } from './update.js';
 
 const NONE = 'Sans catégorie';
@@ -138,7 +139,7 @@ function App() {
               <div class={'task' + (t.done ? ' done' : '')} key={t.id}>
                 <button type="button" class="tick" aria-label={(t.done ? 'Remettre à faire : ' : 'Marquer comme fait : ') + t.title}
                   onClick={() => run(store.setDone(t.id, !t.done))}><span><Icon d={CHECK} size={16} w={3.2} /></span></button>
-                <button type="button" class="body" onClick={() => open(t)}><b>{t.title}</b>
+                <button type="button" class="body" onClick={() => open(t)}><b>{t.title}{progress(t.subs) && <small> {progress(t.subs)}</small>}</b>
                   <span>{t.due && (currentWhen(t, e) === 'date' || t.due < e.today) ? shortDay(t.due, e) + ' · ' : ''}{catName(t.cat)}</span></button>
                 <span class={'who ' + t.who}>{label(t.who)}</span>
               </div>))}
@@ -159,10 +160,29 @@ function Form({ settings, tasks, e, mySlot, other, label, run, setToast, draft: 
   const input = useRef(null);
   const set = (o) => setDraft({ ...d, ...o });
   useEffect(() => { if (!d.id) input.current?.focus(); }, []);
+  // Sur une tâche existante, chaque geste sur une sous-tâche est enregistré aussitôt. Sur une nouvelle, avec la tâche.
+  const live = d.id ? tasks.find((t) => t.id === d.id) : null;
+  const subs = (d.id ? live?.subs : d.subs) || {};
+  const [newSub, setNewSub] = useState('');
+  const withNew = () => {
+    if (!newSub.trim()) return d;
+    const [id, sub] = store.newSub(newSub.trim());
+    setNewSub('');
+    if (d.id) { run(store.setSub(d.id, id, sub)); return d; }
+    const next = { ...d, subs: { ...subs, [id]: sub } };
+    setDraft(next);
+    return next;
+  };
+  const tickSub = (id, s) => (d.id ? run(store.setSubDone(d.id, id, !s.done)) : set({ subs: { ...subs, [id]: { ...s, done: !s.done } } }));
+  const dropSub = (id) => {
+    if (d.id) { run(store.removeSub(d.id, id)); return; }
+    const { [id]: _, ...rest } = subs;
+    set({ subs: rest });
+  };
   const save = (ev) => {
     ev.preventDefault();
     if (!d.title.trim()) { setMissing(true); input.current?.focus(); return; }
-    run(store.saveTask(d));
+    run(store.saveTask(withNew()));
     history.back();
   };
   const remove = () => {
@@ -185,6 +205,18 @@ function Form({ settings, tasks, e, mySlot, other, label, run, setToast, draft: 
           <input id="titre" ref={input} type="text" maxLength={200} autocomplete="off" enterkeyhint="done" value={d.title} placeholder="Que faut-il faire ?"
             aria-invalid={missing} onInput={(ev) => { setMissing(false); set({ title: ev.currentTarget.value }); }} />
           {missing && <p class="error" role="alert">Écrivez d'abord ce qu'il faut faire.</p>}</div>
+        <div role="group" aria-label="Sous-tâches" class="field"><span class="label">Sous-tâches{progress(subs) && ` ${progress(subs)}`}</span>
+          {sorted(subs).length > 0 && <div>{sorted(subs).map(([id, s]) => (
+            <div class={'task sub' + (s.done ? ' done' : '')} key={id}>
+              <button type="button" class="tick" aria-pressed={s.done} aria-label={'Fait : ' + s.title} onClick={() => tickSub(id, s)}>
+                <span><Icon d={CHECK} size={16} w={3.2} /></span></button>
+              <b>{s.title}</b>
+              <button type="button" class="icon" aria-label={'Retirer ' + s.title} onClick={() => dropSub(id)}><Icon d="M7 7l10 10M17 7L7 17" size={20} /></button>
+            </div>))}</div>}
+          <div class="new"><input aria-label="Nouvelle sous-tâche" placeholder="Nouvelle sous-tâche" maxLength={200} autocomplete="off" enterkeyhint="done" value={newSub}
+            onInput={(ev) => setNewSub(ev.currentTarget.value)}
+            onKeyDown={(ev) => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); withNew(); } }} />
+            <button type="button" class="outline" onClick={withNew}>Ajouter</button></div></div>
         {Group({ name: 'Pour qui', value: d.who, options: [mySlot, other, 'b', 'n'].map((k) => [k, label(k)]), pick: (k) => set({ who: k }) })}
         {Group({ name: 'Catégorie', value: d.cat, options: [...settings.cats.map((c) => [c.id, c.name]), ['', NONE]], pick: (k) => set({ cat: k }) })}
         {Group({ name: 'Échéance', value: d.when, options: WHEN, pick: (k) => set({ when: k, due: k === 'date' ? d.due || e.today : e[k] || '' }) })}
@@ -220,7 +252,8 @@ function Settings({ settings, tasks, mySlot, other, label, catName, known, run, 
     setName('');
   };
   const exportAll = () => {
-    const csv = toCsv(tasks.map((t) => [t.title, label(t.who), catName(t.cat), t.due, t.done ? 'oui' : 'non']));
+    const csv = toCsv(tasks.map((t) => [t.title, label(t.who), catName(t.cat), t.due, t.done ? 'oui' : 'non',
+      sorted(t.subs).map(([, s]) => s.title + (s.done ? ' (fait)' : '')).join(', ')]));
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: `taches-${iso(new Date())}.csv` });
     a.click();
