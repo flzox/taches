@@ -1,4 +1,4 @@
-# À la maison
+# Tâches
 
 Liste de tâches partagée entre deux personnes. Site statique (Preact), données dans Firebase (Firestore), connexion Google.
 

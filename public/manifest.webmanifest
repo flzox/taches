@@ -1,5 +1,5 @@
 {
-  "id": "./", "name": "À la maison", "short_name": "À la maison", "lang": "fr",
+  "id": "./", "name": "Tâches", "short_name": "Tâches", "lang": "fr",
   "start_url": "./", "scope": "./", "display": "standalone",
   "background_color": "#ffffff", "theme_color": "#fbebb8",
   "icons": [

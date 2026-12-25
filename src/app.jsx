@@ -124,7 +124,7 @@ function App() {
   return (
     <div class="page">
       <header class="top">
-        <div class="title"><div><h1>À la maison</h1><p>{longDay(now)}{offline && ' · Hors ligne'}</p></div>
+        <div class="title"><div><h1>Tâches</h1><p>{longDay(now)}{offline && ' · Hors ligne'}</p></div>
           <button type="button" class="icon" aria-label="Paramètres" onClick={() => go('set')}><Icon d={GEAR}><circle cx="12" cy="12" r="3.2" /></Icon></button></div>
         <div class="people">{['all', mySlot, other, 'n'].map((k) => (
           <button type="button" key={k} aria-pressed={who === k} onClick={() => setWho(k)}>
@@ -262,7 +262,7 @@ function Settings({ settings, tasks, mySlot, other, label, catName, known, run, 
   );
 }
 
-const Message = ({ text, children }) => <div class="center"><h1>À la maison</h1><p>{text}</p>{children}</div>;
+const Message = ({ text, children }) => <div class="center"><h1>Tâches</h1><p>{text}</p>{children}</div>;
 
 function Login() {
   const [msg, setMsg] = useState('');

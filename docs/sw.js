@@ -1,6 +1,6 @@
 // Garde l'appli sur le téléphone pour qu'elle s'ouvre vite, même sans réseau.
-const FILES = ["./","app-R25RXGOU.js","icone-192.png","icone-512.png","manifest.webmanifest","outfit.woff2","style-WKT3QLU3.css"];
-const CACHE = 'maison-' + "612bc0dca8fe";
+const FILES = ["./","app-VYQYOQZ3.js","icone-192.png","icone-512.png","manifest.webmanifest","outfit.woff2","style-WKT3QLU3.css"];
+const CACHE = 'maison-' + "3a29a862d03e";
 self.addEventListener('install', (ev) => ev.waitUntil(
   caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (ev) => ev.waitUntil(
