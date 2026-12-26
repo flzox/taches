@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import * as store from './store.js';
+import * as store from './link.js';
 import { WHEN, currentWhen, ends, group, iso, longDay, shortDay } from './dates.js';
 import { THEMES, applyTheme, saveTheme, savedTheme } from './themes.js';
 import { toCsv } from './csv.js';
@@ -52,7 +52,10 @@ function App() {
   const e = ends(now);
   const joining = useRef(false);
 
-  useEffect(() => store.onUser(setUser), []);
+  useEffect(() => store.onUser(setUser, (err) => {
+    console.error(err);
+    if (store.start) setOffline(true); else setError('load');
+  }), []);
   useEffect(() => {
     if (!user) return undefined;
     return store.watch({
@@ -94,6 +97,9 @@ function App() {
   const go = (s) => { history.pushState({ screen: s }, ''); setScreen(s); };
   const run = (p) => { p.catch(fail); };
 
+  if (error === 'load') {
+    return (<Message text="L'appli n'a pas pu se charger."><button type="button" class="primary" onClick={() => location.reload()}>Réessayer</button></Message>);
+  }
   if (user === undefined) return <Message text="Chargement…" />;
   if (!user) return <Login />;
   if (error === 'denied') return <Denied user={user} />;

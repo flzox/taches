@@ -11,13 +11,13 @@ mkdirSync(out);
 cpSync('public', out, { recursive: true });
 cpSync('node_modules/@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2', `${out}/outfit.woff2`);
 const res = await build({
-  entryPoints: { app: 'src/app.jsx', style: 'src/style.css' }, outdir: out, entryNames: '[name]-[hash]', bundle: true, minify: true,
+  entryPoints: { app: 'src/app.jsx', style: 'src/style.css' }, outdir: out, entryNames: '[name]-[hash]', chunkNames: '[name]-[hash]', splitting: true, bundle: true, minify: true,
   format: 'esm', target: 'es2022', jsx: 'automatic', jsxImportSource: 'preact', external: ['./outfit.woff2'], metafile: true,
   define: { __ESSAI__: String(essai) },
 });
-const names = Object.keys(res.metafile.outputs).map((f) => f.split('/').pop());
+const output = (entry) => Object.entries(res.metafile.outputs).find(([, o]) => o.entryPoint === entry)[0].split('/').pop();
 const html = readFileSync('public/index.html', 'utf8')
-  .replace('__CSS__', names.find((n) => n.endsWith('.css'))).replace('__JS__', names.find((n) => n.endsWith('.js')));
+  .replace('__CSS__', output('src/style.css')).replace('__JS__', output('src/app.jsx'));
 writeFileSync(`${out}/index.html`, html);
 const files = readdirSync(out).sort();
 const hash = createHash('sha256').update(readFileSync('src/sw.js'));

@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { firebaseConfig } from './firebase-config.js';
 import { clearCopy, loadCopy } from './copy.js';
+import { slotOf } from './link.js';
 
 const app = initializeApp(firebaseConfig);
 const copy = loadCopy();
@@ -31,12 +32,6 @@ const tasksRef = collection(db, 'taches');
 const STARTING_CATS = [
   { id: 'travaux', name: 'Travaux' }, { id: 'enfants', name: 'Enfants' }, { id: 'quotidien', name: 'Vie quotidienne' },
 ];
-
-const DATES = ['createdAt', 'updatedAt', 'doneAt'];
-export const start = copy && {
-  ...copy,
-  tasks: copy.tasks.map((t) => ({ ...t, ...Object.fromEntries(DATES.filter((k) => t[k]).map((k) => [k, new Timestamp(t[k].seconds, t[k].nanoseconds)])) })),
-};
 
 export const onUser = (cb) => onAuthStateChanged(auth, (user) => {
   if (left) return;
@@ -68,8 +63,7 @@ export async function leave() {
   return true;
 }
 
-// Chaque compte occupe une des deux places (f ou a). La première connexion prend la place libre.
-export const slotOf = (settings, uid) => ['f', 'a'].find((k) => settings?.uids?.[k] === uid) || null;
+// La première connexion prend la place libre.
 
 export function join(user) {
   const first = (user.displayName || '').trim().split(/\s+/)[0].slice(0, 20);
@@ -105,10 +99,13 @@ export function saveTask(t) {
 }
 export const setDone = (id, done) => updateDoc(doc(tasksRef, id), { done, doneAt: done ? serverTimestamp() : null, updatedAt: serverTimestamp() });
 export const removeTask = (id) => deleteDoc(doc(tasksRef, id));
-export const restoreTask = ({ id, ...t }) => setDoc(doc(tasksRef, id), t);
+// Les dates venues de la copie locale redeviennent des dates Firestore.
+const date = (v) => (Number.isInteger(v?.seconds) ? new Timestamp(v.seconds, v.nanoseconds || 0) : v ?? null);
+export const restoreTask = ({ id, ...t }) => setDoc(doc(tasksRef, id), {
+  ...t, createdAt: date(t.createdAt), updatedAt: date(t.updatedAt), doneAt: date(t.doneAt),
+});
 
 // Sous-tâches : { id: { title, done, order } }. Chaque geste n'écrit que la sienne, pour ne rien écraser chez l'autre personne.
-export const newSub = (title) => [doc(tasksRef).id, { title, done: false, order: Date.now() }];
 export const setSub = (taskId, id, sub) => updateDoc(doc(tasksRef, taskId), { ['subs.' + id]: sub, updatedAt: serverTimestamp() });
 export const setSubDone = (taskId, id, done) => updateDoc(doc(tasksRef, taskId), { [`subs.${id}.done`]: done, updatedAt: serverTimestamp() });
 export const removeSub = (taskId, id) => updateDoc(doc(tasksRef, taskId), { ['subs.' + id]: deleteField(), updatedAt: serverTimestamp() });

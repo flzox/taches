@@ -9,6 +9,9 @@ Liste de tâches partagée entre deux personnes. Site statique (Preact), donnée
 
 Une tâche peut porter `subs`, `{ id: { title, done, order } }` ; les plus anciennes ne l'ont pas.
 
+L'écran (`app.jsx`) ne parle à Firebase qu'à travers `link.js`, qui charge `store.js` après le premier affichage. Ne pas importer
+Firebase ailleurs : l'ouverture redeviendrait lente.
+
 ## Essais
 
 `npm test` vérifie les dates. `tests/regles.test.mjs` et `tests/parcours.cjs` demandent `node build.mjs --essai`, Playwright
