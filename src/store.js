@@ -1,17 +1,21 @@
 // Tout ce qui parle à Firebase.
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, connectAuthEmulator, signInWithCredential,
+  getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, connectAuthEmulator, signInWithCredential,
 } from 'firebase/auth';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, updateDoc,
   deleteDoc, runTransaction, arrayUnion, arrayRemove, serverTimestamp, connectFirestoreEmulator, waitForPendingWrites,
-  terminate, clearIndexedDbPersistence, deleteField,
+  Timestamp, terminate, clearIndexedDbPersistence, deleteField,
 } from 'firebase/firestore';
 import { firebaseConfig } from './firebase-config.js';
+import { clearCopy, loadCopy } from './copy.js';
 
 const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
+const copy = loadCopy();
+// Sur téléphone, getAuth attend le chargement de la fenêtre de connexion Google avant de rendre le compte.
+// On s'en passe quand quelqu'un est déjà connecté.
+const auth = copy ? initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] }) : getAuth(app);
 auth.languageCode = 'fr';
 const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 
@@ -28,7 +32,21 @@ const STARTING_CATS = [
   { id: 'travaux', name: 'Travaux' }, { id: 'enfants', name: 'Enfants' }, { id: 'quotidien', name: 'Vie quotidienne' },
 ];
 
-export const onUser = (cb) => onAuthStateChanged(auth, cb);
+const DATES = ['createdAt', 'updatedAt', 'doneAt'];
+export const start = copy && {
+  ...copy,
+  tasks: copy.tasks.map((t) => ({ ...t, ...Object.fromEntries(DATES.filter((k) => t[k]).map((k) => [k, new Timestamp(t[k].seconds, t[k].nanoseconds)])) })),
+};
+
+export const onUser = (cb) => onAuthStateChanged(auth, (user) => {
+  if (left) return;
+  if (!user && copy) { // la connexion a expiré : on repart de l'écran de connexion complet
+    clearCopy();
+    location.reload();
+    return;
+  }
+  cb(user);
+});
 
 export function signIn() {
   const provider = new GoogleAuthProvider();
@@ -36,12 +54,16 @@ export function signIn() {
   return signInWithPopup(auth, provider);
 }
 
+let left = false;
 // Efface aussi la copie locale des tâches, après avoir envoyé ce qui attendait encore.
 export async function leave() {
   const sent = await Promise.race([waitForPendingWrites(db).then(() => true), new Promise((r) => setTimeout(r, 5000, false))]);
   if (!sent) return false;
+  clearCopy();
+  left = true;
   await signOut(auth);
   try { await terminate(db); await clearIndexedDbPersistence(db); } catch { /* un autre onglet est ouvert */ }
+  clearCopy(); // une dernière mise à jour a pu la réécrire entre-temps
   location.reload();
   return true;
 }

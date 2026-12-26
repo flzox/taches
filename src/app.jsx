@@ -4,6 +4,7 @@ import * as store from './store.js';
 import { WHEN, currentWhen, ends, group, iso, longDay, shortDay } from './dates.js';
 import { THEMES, applyTheme, saveTheme, savedTheme } from './themes.js';
 import { toCsv } from './csv.js';
+import { clearCopy, saveCopy } from './copy.js';
 import { saveFilters, savedFilters } from './filters.js';
 import { progress, sorted } from './subs.js';
 import { keepUpToDate, setBusy } from './update.js';
@@ -36,9 +37,9 @@ function useToday() {
 }
 
 function App() {
-  const [user, setUser] = useState(undefined);
-  const [settings, setSettings] = useState(null);
-  const [tasks, setTasks] = useState(null);
+  const [user, setUser] = useState(store.start?.user);
+  const [settings, setSettings] = useState(store.start?.settings || null);
+  const [tasks, setTasks] = useState(store.start?.tasks || null);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
   const [screen, setScreen] = useState('list');
@@ -65,7 +66,11 @@ function App() {
       onTasks: (t, cached) => { if (t.length || !cached) setTasks(t); setOffline(cached); },
       onError: fail,
     });
-  }, [user]);
+  }, [user?.uid]);
+  useEffect(() => {
+    if (error) clearCopy();
+    else if (user && settings && tasks) saveCopy({ user: { uid: user.uid, email: user.email }, settings, tasks });
+  }, [user, settings, tasks, error]);
   useEffect(() => {
     const back = () => setScreen(history.state?.screen || 'list');
     addEventListener('popstate', back);

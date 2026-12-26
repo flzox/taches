@@ -112,12 +112,26 @@ const srv = http.createServer((q, r) => {
     await B.waitForTimeout(1500); assert.equal(await B.getByLabel('Tâche', { exact: true }).inputValue(), 'Saisie en cours'); assert.equal(await B.evaluate(() => window.marque), 1);
     await btn(B, 'Enregistrer').click(); await B.waitForFunction(() => !window.marque); await seen(B, 'Saisie en cours'); await seen(A, 'Saisie en cours');
   });
+  await step('ouverture sans attendre Firebase, puis données à jour', async () => {
+    const slow = (r) => new Promise((ok) => setTimeout(ok, 3000)).then(() => r.continue()).catch(() => {});
+    await A.context().route(/127\.0\.0\.1:(9099|8080)/, slow);
+    await A.reload(); const t = Date.now(); await seen(A, 'Trier la cave'); assert.ok(Date.now() - t < 1500, 'liste affichée en ' + (Date.now() - t) + ' ms');
+    // Un geste fait avant la fin de la connexion n'est pas perdu.
+    await btn(A, 'Marquer comme fait : Saisie en cours').click();
+    await B.locator('.task', { hasText: 'Saisie en cours' }).waitFor({ state: 'detached', timeout: 30000 });
+    await A.context().unroute(/127\.0\.0\.1:(9099|8080)/, slow);
+  });
   await step('compte non autorisé', async () => { const C = await phone('intrus@exemple.fr', 'Intrus'); await C.getByText("n'a pas accès").waitFor(); if (shots) await C.screenshot({ path: shots + '/refus.png' }); assert.equal(await C.getByText('Trier la cave').count(), 0); });
   await step('déconnexion efface la copie locale', async () => {
     await btn(B, 'Paramètres').click(); await Promise.all([B.waitForEvent('load'), btn(B, 'Se déconnecter').click()]); await btn(B, 'Se connecter avec Google').waitFor();
     assert.ok(!(await B.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).some((n) => n.startsWith('firestore/')));
+    assert.equal(await B.evaluate(() => localStorage.getItem('copie')), null);
   });
   await step('aucun débordement en largeur', async () => { assert.ok(await A.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); });
+  await step('connexion expirée : retour à la connexion, copie effacée', async () => {
+    await A.evaluate(() => new Promise((ok) => { const q = indexedDB.open('firebaseLocalStorageDb'); q.onsuccess = () => { const t = q.result.transaction('firebaseLocalStorage', 'readwrite'); t.objectStore('firebaseLocalStorage').clear(); t.oncomplete = () => { q.result.close(); ok(); }; }; }));
+    await A.reload().catch(() => {}); await btn(A, 'Se connecter avec Google').waitFor(); assert.equal(await A.evaluate(() => localStorage.getItem('copie')), null);
+  });
   console.log('messages console :', [...new Set(errors)]);
   await b.close(); srv.close();
 })().catch((e) => { console.error('ECHEC', e); process.exit(1); });
