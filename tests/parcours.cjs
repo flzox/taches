@@ -98,6 +98,23 @@ const srv = http.createServer((q, r) => {
     await btn(A, 'Supprimer Travaux').click(); if (shots) await A.screenshot({ path: shots + '/reglages.png', fullPage: true });
     await btn(A, 'Supprimer').click(); await cat(B, 'Sans catégorie').click(); await seen(B, "Réparer l'étagère"); await cat(B, 'Toutes').click();
   });
+  await step('catégories perso : séparées, partagées, supprimées sans fuite', async () => {
+    await btn(A, 'Perso').click(); await A.getByRole('textbox', { name: 'Nouvelle catégorie' }).fill('Surprises'); await btn(A, 'Créer').click(); await btn(A, 'Partager Surprises').waitFor(); await btn(A, 'Retour').click();
+    await cat(A, 'Surprises').click(); await add(A, 'Cacher le cadeau'); await A.getByRole('img', { name: 'Perso' }).waitFor(); if (shots) await A.screenshot({ path: shots + '/perso-liste.png' });
+    await btn(A, 'Élargir les catégories').click(); await A.waitForTimeout(300); if (shots) await A.screenshot({ path: shots + '/perso-panneau.png' }); await cat(A, 'Toutes').click();
+    await btn(A, 'Alex').click(); await gone(A, 'Cacher le cadeau'); await btn(A, 'Sacha').click(); await seen(A, 'Cacher le cadeau'); await btn(A, 'Tous').click();
+    await A.getByText('Cacher le cadeau').click(); await seen(A, 'Cette catégorie est perso : la tâche est pour vous.'); if (shots) await A.screenshot({ path: shots + '/perso-fiche.png', fullPage: true }); await btn(A, 'Retour').click();
+    const absent = async () => { await B.waitForTimeout(600); assert.equal(await B.getByText('Cacher le cadeau').count(), 0, "la tâche perso n'apparaît pas chez l'autre"); assert.equal(await cat(B, 'Surprises').count(), 0); };
+    await absent();
+    await btn(A, 'Paramètres').click(); await btn(A, 'Partager Surprises').click(); await btn(A, 'Partager').click(); await cat(B, 'Surprises').waitFor(); await seen(B, 'Cacher le cadeau');
+    await cat(B, 'Surprises').click(); await btn(A, 'Rendre perso Surprises').click(); if (shots) await A.screenshot({ path: shots + '/perso-reglages.png', fullPage: true }); await btn(A, 'Rendre perso').click();
+    await gone(B, 'Cacher le cadeau'); await absent(); await seen(B, 'Toutes les catégories');
+    await btn(A, 'Supprimer Surprises').click(); await btn(A, 'Supprimer').click(); await btn(A, 'Retour').click(); await cat(A, 'Sans catégorie').click(); await seen(A, 'Cacher le cadeau'); await absent();
+    // Modifiée après la suppression de sa catégorie, la tâche reste perso.
+    await A.getByText('Cacher le cadeau').click(); await btn(A, 'Sans catégorie').click(); await btn(A, 'Enregistrer').click(); await seen(A, 'Cacher le cadeau'); await absent();
+    await A.getByText('Cacher le cadeau').click(); await btn(A, 'Supprimer').click(); await gone(A, 'Cacher le cadeau'); await cat(A, 'Toutes').click(); await btn(A, 'Paramètres').click();
+    for (const p of [A, B]) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rien ne dépasse');
+  });
   await step('prénom partagé', async () => { const i = A.getByLabel("Prénom de l'autre personne"); await i.fill('Camille'); await i.blur(); await btn(B, 'Camille').waitFor(); });
   await step('thème sombre, gardé et sombre dès le premier instant', async () => {
     const shot = (name, o) => shots && A.screenshot({ path: `${shots}/sombre-${name}.png`, ...o });

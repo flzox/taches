@@ -12,6 +12,9 @@ Une tâche peut porter `subs`, `{ id: { title, done, order } }` ; les plus ancie
 L'icône d'une catégorie est dans `foyer/reglages`, `icons: { idCatégorie: nom }`, avec une icône par défaut quand elle manque. Les dessins
 (`src/icons.js`) viennent de [Lucide](https://lucide.dev), licence ISC.
 
+Une catégorie perso est notée dans `foyer/reglages`, `owners: { idCatégorie: 'f' ou 'a' }`. L'appli la masque à l'autre personne, mais les règles
+d'accès ne la protègent pas. L'entrée reste après la suppression de la catégorie, pour que ses tâches ne passent pas chez l'autre.
+
 L'écran (`app.jsx`) ne parle à Firebase qu'à travers `link.js`, qui charge `store.js` après le premier affichage. Ne pas importer
 Firebase ailleurs : l'ouverture redeviendrait lente.
 

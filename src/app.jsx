@@ -6,7 +6,7 @@ import { THEMES, applyTheme, saveTheme, savedTheme } from './themes.js';
 import { toCsv } from './csv.js';
 import { clearCopy, saveCopy } from './copy.js';
 import { saveFilters, savedFilters } from './filters.js';
-import { ALL_ICON, ICONS, NONE_ICON, iconOf } from './icons.js';
+import { ALL_ICON, ICONS, LOCK_ICON, NONE_ICON, iconOf } from './icons.js';
 import { progress, sorted } from './subs.js';
 import { keepUpToDate, setBusy } from './update.js';
 
@@ -44,8 +44,9 @@ function useToday() {
 
 function App() {
   const [user, setUser] = useState(store.start?.user);
-  const [settings, setSettings] = useState(store.start?.settings || null);
-  const [tasks, setTasks] = useState(store.start?.tasks || null);
+  // Tout ce qui est enregistré, y compris les catégories perso de l'autre personne, retirées avant l'affichage.
+  const [allSettings, setSettings] = useState(store.start?.settings || null);
+  const [allTasks, setTasks] = useState(store.start?.tasks || null);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
   const [screen, setScreen] = useState('list');
@@ -79,8 +80,8 @@ function App() {
   }, [user?.uid]);
   useEffect(() => {
     if (error) clearCopy();
-    else if (user && settings && tasks) saveCopy({ user: { uid: user.uid, email: user.email }, settings, tasks });
-  }, [user, settings, tasks, error]);
+    else if (user && allSettings && allTasks) saveCopy({ user: { uid: user.uid, email: user.email }, settings: allSettings, tasks: allTasks });
+  }, [user, allSettings, allTasks, error]);
   useEffect(() => {
     const back = () => setScreen(history.state?.screen || 'list');
     addEventListener('popstate', back);
@@ -110,14 +111,18 @@ function App() {
   if (user === undefined) return <Message text="Chargement…" />;
   if (!user) return <Login />;
   if (error === 'denied') return <Denied user={user} />;
-  if (!settings || !tasks) return <Message text={navigator.onLine ? 'Chargement…' : 'Connectez-vous à Internet pour la première ouverture.'} />;
+  if (!allSettings || !allTasks) return <Message text={navigator.onLine ? 'Chargement…' : 'Connectez-vous à Internet pour la première ouverture.'} />;
 
-  const mySlot = store.slotOf(settings, user.uid) || 'f';
+  const mySlot = store.slotOf(allSettings, user.uid) || 'f';
   const other = mySlot === 'f' ? 'a' : 'f';
+  const own = (id) => allSettings.owners?.[id] === mySlot; // catégorie perso, même supprimée depuis
+  const visible = (id) => !allSettings.owners?.[id] || own(id);
+  const settings = { ...allSettings, cats: [...allSettings.cats.filter((c) => !allSettings.owners?.[c.id]), ...allSettings.cats.filter((c) => own(c.id))] };
+  const tasks = allTasks.filter((t) => visible(t.cat));
   const label = (k) => ({ b: 'Les deux', n: 'Non assignée' }[k] || settings.names[k] || (k === mySlot ? 'Moi' : 'Autre'));
   const catName = (id) => settings.cats.find((c) => c.id === id)?.name || NONE;
   const known = (id) => (settings.cats.some((c) => c.id === id) ? id : '');
-  const ctx = { settings, tasks, e, mySlot, other, label, catName, known, run, setToast, user };
+  const ctx = { settings, tasks, e, mySlot, other, label, catName, known, own, run, setToast, user };
 
   if (screen === 'form' && draft) {
     return <Form {...ctx} draft={draft} setDraft={setDraft} />;
@@ -125,16 +130,16 @@ function App() {
   if (screen === 'set') return <Settings {...ctx} />;
 
   const activeCat = cat === 'all' || cat === '' || known(cat) ? cat : 'all';
-  const mine = (t) => who === 'all' || t.who === who || (t.who === 'b' && who !== 'n');
+  const mine = (t) => who === 'all' || (own(t.cat) ? who === mySlot : t.who === who || (t.who === 'b' && who !== 'n'));
   const seen = tasks.filter((t) => mine(t) && (activeCat === 'all' || known(t.cat) === activeCat));
   const todo = seen.filter((t) => !t.done);
   const done = seen.filter((t) => t.done).sort((a, b) => (b.doneAt?.seconds || 0) - (a.doneAt?.seconds || 0));
   const groups = group(todo, e);
   if (showDone && done.length) groups.push({ key: 'done', label: 'Fait', items: done });
 
-  const open = (t) => { setDraft({ ...t, cat: known(t.cat), when: currentWhen(t, e) }); go('form'); };
+  const open = (t) => { setDraft({ ...t, cat: known(t.cat) || (own(t.cat) ? t.cat : ''), when: currentWhen(t, e) }); go('form'); };
   const add = () => {
-    const last = settings.cats[settings.cats.length - 1]?.id || '';
+    const last = settings.cats.filter((c) => !own(c.id)).pop()?.id || '';
     setDraft({ id: null, title: '', who: who === 'all' ? 'n' : who, cat: activeCat === 'all' ? last : activeCat, when: '', due: '' });
     go('form');
   };
@@ -143,7 +148,7 @@ function App() {
     const [color, , svg] = ICONS[iconOf(settings, c.id)];
     return { ...c, svg, color };
   })];
-  if (activeCat === '' || tasks.some((t) => !known(t.cat))) cats.push({ id: '', name: NONE, svg: NONE_ICON, color: 'encre' });
+  if (activeCat === '' || tasks.some((t) => !known(t.cat))) cats.splice(cats.filter((c) => !own(c.id)).length, 0, { id: '', name: NONE, svg: NONE_ICON, color: 'encre' });
   // Une initiale par personne, deux lettres si les prénoms commencent pareil.
   const initials = (k) => {
     const [a, b] = [k, k === 'f' ? 'a' : 'f'].map((x) => [...label(x)]);
@@ -165,15 +170,16 @@ function App() {
           <nav class={'rail' + (wide ? ' wide' : '')} aria-label="Catégories" onKeyDown={(ev) => { if (ev.key === 'Escape') setWide(false); }}>
             <button type="button" class="fold" aria-expanded={wide} aria-label={wide ? 'Réduire les catégories' : 'Élargir les catégories'} onClick={() => setWide(!wide)}>
               <span class="pic"><Icon d={wide ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} size={22} /></span><span class="name">Catégories</span></button>
-            {cats.map((c) => (
-              <button type="button" key={c.id} class={c.color} aria-pressed={activeCat === c.id} aria-label={`${c.name} (${count(c.id)})`} title={c.name}
+            {cats.map((c, i) => [own(c.id) && !own(cats[i - 1].id) && <div key="perso" class="apart">{wide && 'Perso'}</div>,
+              <button type="button" key={c.id} class={c.color} aria-pressed={activeCat === c.id} aria-label={`${c.name} (${count(c.id)})${own(c.id) ? ', perso' : ''}`} title={c.name}
                 onClick={() => { setCat(c.id); saveFilters({ who, cat: c.id }); setWide(false); }}>
-                <span class="pic"><Drawing svg={c.svg} /></span><span class="name">{c.name}</span><span class="count">{count(c.id) || ''}</span></button>))}
+                <span class="pic"><Drawing svg={c.svg} /></span><span class="name">{c.name}</span><span class="count">{count(c.id) || ''}</span></button>])}
           </nav>
         </div>
         {wide && <div class="veil" onClick={() => setWide(false)} />}
         <main class="list">
           <h2>{activeCat === 'all' ? 'Toutes les catégories' : catName(activeCat)}</h2>
+          {own(activeCat) && <p class="lock"><Drawing svg={LOCK_ICON} size={15} />Perso, affichée seulement chez vous</p>}
           {groups.map((g) => (
             <section key={g.key}><h3 class={g.key === 'late' ? 'late' : ''}>{g.label} <span>{g.items.length}</span></h3>
               {g.items.map((t) => {
@@ -184,7 +190,7 @@ function App() {
                       onClick={() => run(store.setDone(t.id, !t.done))}><span><Icon d={CHECK} size={14} w={3.2} /></span></button>
                     <button type="button" class="body" onClick={() => open(t)}><b>{t.title}{progress(t.subs) && <small> {progress(t.subs)}</small>}</b>
                       {meta && <span class={g.key === 'late' ? 'late' : ''}>{meta}</span>}</button>
-                    <span class="who" role="img" aria-label={label(t.who)}>{(t.who === 'b' ? [mySlot, other] : [t.who]).map((k) => (
+                    <span class="who" role="img" aria-label={own(t.cat) ? 'Perso' : label(t.who)}>{own(t.cat) ? <Drawing svg={LOCK_ICON} size={17} /> : (t.who === 'b' ? [mySlot, other] : [t.who]).map((k) => (
                       <i key={k} class={k}>{k !== 'n' && initials(k)}</i>))}</span>
                   </div>);
               })}
@@ -201,7 +207,7 @@ function App() {
   );
 }
 
-function Form({ settings, tasks, e, mySlot, other, label, run, setToast, draft: d, setDraft }) {
+function Form({ settings, tasks, e, mySlot, other, label, known, own, run, setToast, draft: d, setDraft }) {
   const [missing, setMissing] = useState(false);
   const input = useRef(null);
   const set = (o) => setDraft({ ...d, ...o });
@@ -228,7 +234,8 @@ function Form({ settings, tasks, e, mySlot, other, label, run, setToast, draft: 
   const save = (ev) => {
     ev.preventDefault();
     if (!d.title.trim()) { setMissing(true); input.current?.focus(); return; }
-    run(store.saveTask(withNew()));
+    const t = withNew();
+    run(store.saveTask(own(t.cat) ? { ...t, who: mySlot } : t));
     history.back();
   };
   const remove = () => {
@@ -239,6 +246,10 @@ function Form({ settings, tasks, e, mySlot, other, label, run, setToast, draft: 
     }
     history.back();
   };
+  // La tâche d'une catégorie perso supprimée reste perso tant qu'on ne choisit pas une autre catégorie.
+  const [lost] = useState(own(d.cat) && !known(d.cat) ? d.cat : '');
+  const chips = (cats) => <div class="chips">{cats.map((c) => <Chip key={c.id} on={known(d.cat) === c.id} onClick={() => set({ cat: c.id || lost })}>{c.name}</Chip>)}</div>;
+  const perso = settings.cats.filter((c) => own(c.id));
   const Group = ({ name, options, value, pick }) => (
     <div role="group" aria-label={name} class="field"><span class="label">{name}</span>
       <div class="chips">{options.map(([k, l]) => <Chip key={k} on={value === k} onClick={() => pick(k)}>{l}</Chip>)}</div></div>
@@ -263,8 +274,11 @@ function Form({ settings, tasks, e, mySlot, other, label, run, setToast, draft: 
             onInput={(ev) => setNewSub(ev.currentTarget.value)}
             onKeyDown={(ev) => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); withNew(); } }} />
             <button type="button" class="outline" onClick={withNew}>Ajouter</button></div></div>
-        {Group({ name: 'Pour qui', value: d.who, options: [mySlot, other, 'b', 'n'].map((k) => [k, label(k)]), pick: (k) => set({ who: k }) })}
-        {Group({ name: 'Catégorie', value: d.cat, options: [...settings.cats.map((c) => [c.id, c.name]), ['', NONE]], pick: (k) => set({ cat: k }) })}
+        <div role="group" aria-label="Catégorie" class="field"><span class="label">Catégorie</span>
+          {chips([...settings.cats.filter((c) => !own(c.id)), { id: '', name: NONE }])}
+          {perso.length > 0 && <><p class="lock"><Drawing svg={LOCK_ICON} size={15} />Perso</p>{chips(perso)}</>}</div>
+        {own(d.cat) ? <div class="field"><span class="label">Pour qui</span><p class="small">{lost === d.cat ? 'Cette tâche est perso : elle est pour vous.' : 'Cette catégorie est perso : la tâche est pour vous.'}</p></div>
+          : Group({ name: 'Pour qui', value: d.who, options: [mySlot, other, 'b', 'n'].map((k) => [k, label(k)]), pick: (k) => set({ who: k }) })}
         {Group({ name: 'Échéance', value: d.when, options: WHEN, pick: (k) => set({ when: k, due: k === 'date' ? d.due || e.today : e[k] || '' }) })}
         {d.when === 'date' && <div><label class="small" for="jour">Date précise</label>
           <input id="jour" type="date" value={d.due} onInput={(ev) => ev.currentTarget.value && set({ due: ev.currentTarget.value })} /></div>}
@@ -288,20 +302,22 @@ const IconGrid = ({ value, pick }) => (
     <button type="button" key={k} class={color} aria-pressed={value === k} aria-label={text} onClick={() => pick(k)}><Drawing svg={svg} size={23} /></button>))}</div>
 );
 
-function Settings({ settings, tasks, mySlot, other, label, catName, known, run, user }) {
+function Settings({ settings, tasks, mySlot, other, label, catName, known, own, run, user }) {
   const [theme, setTheme] = useState(savedTheme);
   const [asking, setAsking] = useState('');
   const [name, setName] = useState('');
   const [newIcon, setNewIcon] = useState('list');
   const [picking, setPicking] = useState(null); // catégorie dont on choisit l'icône, '' pour la nouvelle
   const [problem, setProblem] = useState('');
+  const [moving, setMoving] = useState(''); // catégorie à partager ou à rendre perso
+  const [newOwner, setNewOwner] = useState('');
   const [leaving, setLeaving] = useState('');
   const addCat = (ev) => {
     ev.preventDefault();
     const n = name.trim();
     if (!n) return;
     if (['Toutes', NONE, ...settings.cats.map((c) => c.name)].some((c) => c.toLowerCase() === n.toLowerCase())) { setProblem('Cette catégorie existe déjà.'); return; }
-    run(store.addCat(n, newIcon));
+    run(store.addCat(n, newIcon, newOwner));
     setName('');
     setNewIcon('list');
     setPicking(null);
@@ -310,6 +326,22 @@ function Settings({ settings, tasks, mySlot, other, label, catName, known, run, 
     <button type="button" class={'pick ' + ICONS[k][0]} aria-label={text} aria-expanded={picking === id} onClick={() => setPicking(picking === id ? null : id)}>
       <Drawing svg={ICONS[k][2]} size={23} /></button>
   );
+  const otherName = settings.names[other] || "L'autre personne";
+  const CatRow = (c) => {
+    const n = tasks.filter((t) => t.cat === c.id).length;
+    const perso = own(c.id);
+    const act = perso ? 'Partager' : 'Rendre perso';
+    return (<div class="cat" key={c.id}><div class="row">{IconButton({ name: iconOf(settings, c.id), id: c.id, text: `Changer l'icône de ${c.name}` })}<div><b>{c.name}</b><span class="small">{n ? `${n} tâche${n > 1 ? 's' : ''}` : 'Aucune tâche'}</span></div>
+      <button type="button" class="move" aria-label={`${act} ${c.name}`} aria-expanded={moving === c.id} onClick={() => { setMoving(moving === c.id ? '' : c.id); setAsking(''); }}>{act}</button>
+      <button type="button" class="icon danger" aria-label={'Supprimer ' + c.name} aria-expanded={asking === c.id} onClick={() => { setAsking(asking === c.id ? '' : c.id); setMoving(''); }}><Drawing svg={ICONS['trash-2'][2]} size={20} /></button></div>
+      {picking === c.id && <IconGrid value={iconOf(settings, c.id)} pick={(k) => { run(store.setCatIcon(c.id, k)); setPicking(null); }} />}
+      {moving === c.id && <div class="ask"><p>{perso ? `${otherName} verra « ${c.name} » et toutes ses tâches.` : `« ${c.name} » et ses tâches ne s'afficheront plus que chez vous. ${otherName} ne les verra plus.`}</p>
+        <div><button type="button" onClick={() => setMoving('')}>Annuler</button>
+          <button type="button" class="go" onClick={() => { run(store.setCatOwner(c.id, perso ? '' : mySlot)); setMoving(''); }}>{act}</button></div></div>}
+      {asking === c.id && <div class="ask"><p>Supprimer « {c.name} » ? {n > 1 ? `Ses ${n} tâches seront gardées dans « ${NONE} »${perso ? ', chez vous seulement' : ''}.` : n ? `Sa tâche sera gardée dans « ${NONE} »${perso ? ', chez vous seulement' : ''}.` : "Aucune tâche ne l'utilise."}</p>
+        <div><button type="button" onClick={() => setAsking('')}>Garder</button>
+          <button type="button" class="yes" onClick={() => { run(store.removeCat(c)); setAsking(''); }}>Supprimer</button></div></div>}</div>);
+  };
   const exportAll = () => {
     const csv = toCsv(tasks.map((t) => [t.title, label(t.who), catName(t.cat), t.due, t.done ? 'oui' : 'non',
       sorted(t.subs).map(([, s]) => s.title + (s.done ? ' (fait)' : '')).join(', ')]));
@@ -333,17 +365,15 @@ function Settings({ settings, tasks, mySlot, other, label, catName, known, run, 
             <button type="button" key={t.id} aria-pressed={theme.id === t.id} style={{ background: t.vars.head, color: t.vars.ink, borderColor: theme.id === t.id ? t.vars.ink : t.dark ? t.vars.fline : t.vars.head }}
               onClick={() => { saveTheme(t); setTheme(t); }}><span>{t.name}</span>{theme.id === t.id && <Icon d={CHECK} size={18} w={3.2} />}</button>))}</div>
           <p class="small">Ce choix ne change que ce téléphone.</p></section>
-        <section><h2>Catégories</h2>
-          <div>{settings.cats.map((c) => {
-            const n = tasks.filter((t) => known(t.cat) === c.id).length;
-            return (<div class="cat" key={c.id}><div class="row">{IconButton({ name: iconOf(settings, c.id), id: c.id, text: `Changer l'icône de ${c.name}` })}<div><b>{c.name}</b><span class="small">{n ? `${n} tâche${n > 1 ? 's' : ''}` : 'Aucune tâche'}</span></div>
-              {asking !== c.id && <button type="button" class="danger" aria-label={'Supprimer ' + c.name} onClick={() => setAsking(c.id)}>Supprimer</button>}</div>
-              {picking === c.id && <IconGrid value={iconOf(settings, c.id)} pick={(k) => { run(store.setCatIcon(c.id, k)); setPicking(null); }} />}
-              {asking === c.id && <div class="ask"><p>Supprimer « {c.name} » ? {n > 1 ? `Ses ${n} tâches seront gardées dans « ${NONE} ».` : n ? `Sa tâche sera gardée dans « ${NONE} ».` : "Aucune tâche ne l'utilise."}</p>
-                <div><button type="button" onClick={() => setAsking('')}>Garder</button>
-                  <button type="button" class="yes" onClick={() => { run(store.removeCat(c)); setAsking(''); }}>Supprimer</button></div></div>}</div>);
-          })}</div>
-          <form class="new" onSubmit={addCat}>{IconButton({ name: newIcon, id: '', text: 'Icône de la nouvelle catégorie' })}<input aria-label="Nouvelle catégorie" placeholder="Nouvelle catégorie" maxLength={24} autocomplete="off" value={name}
+        <section><h2>Catégories partagées</h2><div>{settings.cats.filter((c) => !own(c.id)).map(CatRow)}</div></section>
+        <section><h2>Catégories perso</h2><p class="small">{settings.cats.some((c) => own(c.id)) ? "Elles ne s'affichent que chez vous." : 'Aucune pour le moment. Une catégorie perso ne s\'affiche que chez vous.'}</p>
+          <div>{settings.cats.filter((c) => own(c.id)).map(CatRow)}</div></section>
+        <section><h2>Nouvelle catégorie</h2>
+          <div class="chips both" role="group" aria-label="Visible par">
+            <Chip on={!newOwner} onClick={() => setNewOwner('')}>Partagée</Chip>
+            <Chip on={!!newOwner} onClick={() => setNewOwner(mySlot)}><Drawing svg={LOCK_ICON} size={16} />Perso</Chip></div>
+          <p class="small">{newOwner ? "Elle ne s'affichera que chez vous." : `${otherName} la verra aussi.`}</p>
+          <form class="new" onSubmit={addCat}>{IconButton({ name: newIcon, id: '', text: 'Icône de la nouvelle catégorie' })}<input aria-label="Nouvelle catégorie" placeholder="Nom de la catégorie" maxLength={24} autocomplete="off" value={name}
             onInput={(ev) => { setName(ev.currentTarget.value); setProblem(''); }} /><button type="submit" class="primary">Créer</button></form>
           {picking === '' && <IconGrid value={newIcon} pick={(k) => { setNewIcon(k); setPicking(null); }} />}
           {problem && <p class="error" role="alert">{problem}</p>}</section>
