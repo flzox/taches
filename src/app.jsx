@@ -1,12 +1,12 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import * as store from './link.js';
-import { REPEAT, WHEN, currentWhen, ends, fullDay, group, iso, longDay, nextDue, shortDay } from './dates.js';
+import { REPEAT, WHEN, currentWhen, ends, fullDay, group, iso, nextDue, shortDay } from './dates.js';
 import { THEMES, applyTheme, saveTheme, savedTheme } from './themes.js';
 import { toCsv } from './csv.js';
 import { clearCopy, saveCopy } from './copy.js';
-import { saveFilters, savedFilters } from './filters.js';
-import { ALL_ICON, DAY_ICON, EDIT_ICON, ICONS, LOCK_ICON, NONE_ICON, PLUS_ICON, REPEAT_ICON, USER_ICON, iconOf } from './icons.js';
+import { saveFilters, saveFolded, savedFilters, savedFolded } from './filters.js';
+import { DAY_ICON, EDIT_ICON, ICONS, LOCK_ICON, NONE_ICON, PLANNING_ICON, PLUS_ICON, REPEAT_ICON, USER_ICON, iconOf } from './icons.js';
 import { progress, sorted } from './subs.js';
 import { keepUpToDate, setBusy, track } from './update.js';
 
@@ -55,6 +55,7 @@ function App() {
   const [draft, setDraft] = useState(null);
   const [who, setWho] = useState(() => savedFilters().who);
   const [cat, setCat] = useState(() => savedFilters().cat);
+  const [folded, setFolded] = useState(savedFolded);
   const [showDone, setShowDone] = useState(false);
   const [wide, setWide] = useState(false);
   const [toast, setToast] = useState(null);
@@ -157,7 +158,7 @@ function App() {
     go('form');
   };
   const count = (k) => tasks.filter((t) => !t.done && mine(t) && (k === 'all' || known(t.cat) === k)).length;
-  const cats = [{ id: 'all', name: 'Toutes', svg: ALL_ICON, color: 'encre' }, ...settings.cats.filter((c) => listed(c.id)).map((c) => {
+  const cats = [{ id: 'all', name: 'Planning', svg: PLANNING_ICON, color: 'encre' }, ...settings.cats.filter((c) => listed(c.id)).map((c) => {
     const [color, , svg] = ICONS[iconOf(settings, c.id)];
     return { ...c, svg, color };
   })];
@@ -168,22 +169,28 @@ function App() {
     const first = a[0].toUpperCase();
     return first === b[0].toUpperCase() ? first + (a[1] || '') : first;
   };
+  const whoName = (k) => (k === 'n' ? 'Non assignées' : label(k));
+  const pickWho = (k) => { setWho(k); saveFilters({ who: k, cat }); };
+  const fold = (key) => {
+    const next = folded.includes(key) ? folded.filter((k) => k !== key) : [...folded, key];
+    setFolded(next); saveFolded(next);
+  };
 
   return (
     <div class="page">
       <header class="top">
-        <div class="title"><div><h1>Tâches</h1><p>{longDay(now)}{offline && ' · Hors ligne'}</p></div>
+        <div class="title"><div><h1>Tâches</h1>{offline && <p>Hors ligne</p>}</div>
+          <div class={'people' + (who === 'all' ? '' : ' chosen')} role="group" aria-label="Personnes">{[mySlot, other, 'n'].map((k) => (
+            <button type="button" key={k} aria-pressed={who === k} aria-label={whoName(k)} title={whoName(k)} onClick={() => pickWho(who === k ? 'all' : k)}>
+              <i class={k}>{k !== 'n' && initials(k)}</i></button>))}</div>
           <button type="button" class="icon" aria-label="Paramètres" onClick={() => go('set')}><Icon d={GEAR}><circle cx="12" cy="12" r="3.2" /></Icon></button></div>
-        <div class="people">{['all', mySlot, other, 'n'].map((k) => (
-          <button type="button" key={k} aria-pressed={who === k} onClick={() => { setWho(k); saveFilters({ who: k, cat }); }}>
-            {k === 'all' ? 'Tous' : k === 'n' ? 'Non assignées' : label(k)}</button>))}</div>
       </header>
       <div class="split">
         <div class="rail-place">
           <nav class={'rail' + (wide ? ' wide' : '')} aria-label="Catégories" onKeyDown={(ev) => { if (ev.key === 'Escape') setWide(false); }}>
             <button type="button" class="fold" aria-expanded={wide} aria-label={wide ? 'Réduire les catégories' : 'Élargir les catégories'} onClick={() => setWide(!wide)}>
               <span class="pic"><Icon d={wide ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} size={22} /></span><span class="name">Catégories</span></button>
-            {cats.map((c, i) => [own(c.id) && !own(cats[i - 1].id) && <div key="perso" class="apart">{wide && 'Perso'}</div>,
+            {cats.map((c, i) => [i === 1 && <div key="cut" class="cut" />, own(c.id) && !own(cats[i - 1].id) && <div key="perso" class="apart">{wide && 'Perso'}</div>,
               <button type="button" key={c.id} class={c.color} aria-pressed={activeCat === c.id} aria-label={`${c.name} (${count(c.id)})${own(c.id) ? ', perso' : ''}`} title={c.name}
                 onClick={() => { setCat(c.id); saveFilters({ who, cat: c.id }); setWide(false); }}>
                 <span class="pic"><Drawing svg={c.svg} /></span><span class="name">{c.name}</span><span class="count">{count(c.id) || ''}</span></button>])}
@@ -191,11 +198,15 @@ function App() {
         </div>
         {wide && <div class="veil" onClick={() => setWide(false)} />}
         <main class="list">
-          <h2>{activeCat === 'all' ? 'Toutes les catégories' : catName(activeCat)}</h2>
+          <h2>{activeCat === 'all' ? 'Planning' : catName(activeCat)}{who !== 'all' && <small> · {whoName(who)}</small>}</h2>
           {own(activeCat) && <p class="lock"><Drawing svg={LOCK_ICON} size={15} />Perso, affichée seulement chez vous</p>}
-          {groups.map((g) => (
-            <section key={g.key}><h3 class={g.key === 'late' ? 'late' : ''}>{g.label} <span>{g.items.length}</span></h3>
-              {g.items.map((t) => {
+          {groups.map((g) => {
+            const folds = activeCat === 'all' && g.key !== 'done';
+            const shut = folds && folded.includes(g.key);
+            const heading = <>{g.label} <span>{g.items.length}</span></>;
+            return (<section key={g.key} class={shut ? 'shut' : ''}><h3 class={g.key === 'late' ? 'late' : ''}>{folds
+              ? <button type="button" aria-expanded={!shut} onClick={() => fold(g.key)}><Icon d="M6 9l6 6 6-6" size={16} />{heading}</button> : heading}</h3>
+              {!shut && g.items.map((t) => {
                 const meta = [t.due && (currentWhen(t, e) === 'date' || t.due < e.today) && shortDay(t.due, e), activeCat === 'all' && catName(t.cat)].filter(Boolean).join(' · ');
                 return (
                   <div class={'task' + (t.done ? ' done' : '')} key={t.id}>
@@ -207,7 +218,8 @@ function App() {
                       <i key={k} class={k}>{k !== 'n' && initials(k)}</i>))}</span>
                   </div>);
               })}
-            </section>))}
+            </section>);
+          })}
           {!todo.length && <p>{tasks.length ? 'Rien à faire ici.' : 'Aucune tâche pour le moment. Touchez + pour ajouter la première.'}</p>}
           {done.length > 0 && <button type="button" class="link" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
             {showDone ? 'Masquer' : 'Voir'} les tâches faites ({done.length})</button>}

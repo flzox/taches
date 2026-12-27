@@ -25,6 +25,11 @@ const srv = http.createServer((q, r) => {
   const step = async (n, f) => { await f(); console.log('ok', n); };
   const btn = (p, name, exact = true) => p.getByRole('button', { name, exact });
   const cat = (p, name) => p.getByRole('navigation').getByRole('button', { name: new RegExp(`^${name} \\(`) });
+  const title = (p, t) => p.locator('h2', { hasText: t }).waitFor();
+  const period = (p, name) => p.locator('h3').getByRole('button', { name: new RegExp('^' + name) });
+  // Toucher la pastille choisie remet tout le monde.
+  const nobody = (p) => p.locator('.people [aria-pressed=true]').waitFor({ state: 'detached' });
+  const everyone = async (p) => { await p.locator('.people [aria-pressed=true]').click(); await nobody(p); };
   const seen = (p, t) => p.getByText(t, { exact: true }).first().waitFor();
   const gone = (p, t) => p.getByText(t, { exact: true }).first().waitFor({ state: 'detached' });
   const GROUPS = { Catégorie: ['Travaux', 'Enfants', 'Vie quotidienne', 'Sans catégorie'], Échéance: ['Sans échéance', "Aujourd'hui", 'Cette semaine', 'La semaine prochaine', 'Ce mois-ci', 'Date précise'], Répétition: ['Jamais', 'Chaque jour', 'Chaque semaine', 'Chaque mois'] };
@@ -42,18 +47,28 @@ const srv = http.createServer((q, r) => {
     await add(A, 'Ranger la chambre', 'Les deux', 'Enfants', 'La semaine prochaine'); await seen(B, 'Ranger la chambre');
     await add(A, 'Trier la cave', 'Alex', 'Date précise'); await seen(B, 'Trier la cave');
   });
+  await step('périodes à replier, gardées par téléphone', async () => {
+    await btn(A, 'Ajouter une tâche').click(); await A.getByLabel('Tâche', { exact: true }).fill('Sans date'); await btn(A, 'Enregistrer').click();
+    await period(A, 'Sans échéance 1').waitFor(); await gone(A, 'Sans date'); await period(B, 'Sans échéance 1').waitFor();
+    await cat(A, 'Travaux').click(); await seen(A, "Réparer l'étagère"); assert.equal(await period(A, '').count(), 0, 'rien à replier dans une catégorie'); await cat(A, 'Planning').click();
+    if (shots) await A.screenshot({ path: shots + '/planning.png' });
+    await period(A, 'Sans échéance').click(); await seen(A, 'Sans date'); await period(A, "Aujourd'hui").click(); await gone(A, 'Acheter du pain'); await seen(B, 'Acheter du pain');
+    if (shots) await A.screenshot({ path: shots + '/planning-replie.png' });
+    await A.reload(); await seen(A, 'Sans date'); assert.equal(await A.getByText('Acheter du pain').count(), 0, 'repli gardé'); await period(A, "Aujourd'hui").click(); await seen(A, 'Acheter du pain');
+    await period(B, 'Sans échéance').click(); await B.getByText('Sans date', { exact: true }).click(); await settings(B); await btn(B, 'Supprimer').click(); await gone(A, 'Sans date'); await btn(B, 'Ajouter une tâche').waitFor();
+  });
   await step('titre vide refusé', async () => { await btn(A, 'Ajouter une tâche').click(); await btn(A, 'Enregistrer').click(); await A.getByRole('alert').waitFor(); await btn(A, 'Retour').click(); });
   await step('filtres', async () => {
-    await btn(A, 'Alex').click(); await gone(A, 'Acheter du pain'); await seen(A, 'Ranger la chambre');
+    await btn(A, 'Alex').click(); await gone(A, 'Acheter du pain'); await seen(A, 'Ranger la chambre'); await title(A, 'Planning · Alex'); if (shots) await A.screenshot({ path: shots + '/pastille.png' });
     await btn(A, 'Non assignées').click(); await gone(A, 'Ranger la chambre'); await seen(A, "Réparer l'étagère");
-    await btn(A, 'Tous').click(); await cat(A, 'Enfants').click(); await gone(A, 'Acheter du pain'); await cat(A, 'Toutes').click();
+    await everyone(A); await cat(A, 'Enfants').click(); await gone(A, 'Acheter du pain'); await cat(A, 'Planning').click();
   });
   if (shots) { await A.screenshot({ path: shots + '/liste.png' }); await B.screenshot({ path: shots + '/liste-360.png' }); }
   await step('panneau élargi', async () => {
     await btn(B, 'Élargir les catégories').click(); await B.waitForTimeout(300); if (shots) await B.screenshot({ path: shots + '/panneau.png' });
     await cat(B, 'Travaux').click(); await btn(B, 'Élargir les catégories').waitFor(); await seen(B, "Réparer l'étagère"); await gone(B, 'Acheter du pain');
     await btn(B, 'Élargir les catégories').click(); await B.locator('.veil').click({ position: { x: 340, y: 200 } }); await btn(B, 'Élargir les catégories').waitFor();
-    await cat(B, 'Toutes').click(); await seen(B, 'Acheter du pain');
+    await cat(B, 'Planning').click(); await seen(B, 'Acheter du pain');
     for (const p of [A, B]) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rien ne dépasse');
   });
   await step('modifier', async () => { await A.getByText('Acheter du pain', { exact: true }).click(); await settings(A); if (shots) await A.screenshot({ path: shots + '/fiche.png', fullPage: true }); await A.getByLabel('Tâche', { exact: true }).fill('Acheter du pain et du lait'); await A.keyboard.press('Enter'); await seen(B, 'Acheter du pain et du lait'); await A.getByRole('heading', { name: 'Acheter du pain et du lait' }).waitFor(); await btn(A, 'Retour').click(); await btn(A, 'Ajouter une tâche').waitFor(); });
@@ -114,25 +129,25 @@ const srv = http.createServer((q, r) => {
     const first = await icon(B, 'Jardin'); await btn(A, "Changer l'icône de Jardin").click(); await btn(A, 'Sapin').click();
     for (let i = 0; await icon(B, 'Jardin') === first; i++) { assert.ok(i < 40, "l'icône change chez l'autre"); await B.waitForTimeout(100); }
     await btn(A, 'Supprimer Travaux').click(); if (shots) await A.screenshot({ path: shots + '/reglages.png', fullPage: true });
-    await btn(A, 'Supprimer').click(); await cat(B, 'Sans catégorie').click(); await seen(B, "Réparer l'étagère"); await cat(B, 'Toutes').click();
+    await btn(A, 'Supprimer').click(); await cat(B, 'Sans catégorie').click(); await seen(B, "Réparer l'étagère"); await cat(B, 'Planning').click();
   });
   await step('catégories perso : séparées, partagées, supprimées sans fuite', async () => {
     await btn(A, 'Perso').click(); await A.getByRole('textbox', { name: 'Nouvelle catégorie' }).fill('Surprises'); await btn(A, 'Créer').click(); await btn(A, 'Partager Surprises').waitFor(); await btn(A, 'Retour').click();
     await cat(A, 'Surprises').click(); await add(A, 'Cacher le cadeau'); await A.getByRole('img', { name: 'Perso' }).waitFor(); if (shots) await A.screenshot({ path: shots + '/perso-liste.png' });
-    await btn(A, 'Élargir les catégories').click(); await A.waitForTimeout(300); if (shots) await A.screenshot({ path: shots + '/perso-panneau.png' }); await cat(A, 'Toutes').click();
+    await btn(A, 'Élargir les catégories').click(); await A.waitForTimeout(300); if (shots) await A.screenshot({ path: shots + '/perso-panneau.png' }); await cat(A, 'Planning').click();
     await cat(A, 'Surprises').click();
-    for (const n of ['Alex', 'Non assignées']) { await btn(A, n).click(); await gone(A, 'Cacher le cadeau'); assert.equal(await cat(A, 'Surprises').count(), 0, 'catégorie perso cachée avec ' + n); await seen(A, 'Toutes les catégories'); }
-    await btn(A, 'Sacha').click(); await seen(A, 'Cacher le cadeau'); await cat(A, 'Surprises').waitFor(); await btn(A, 'Tous').click(); await cat(A, 'Toutes').click();
+    for (const n of ['Alex', 'Non assignées']) { await btn(A, n).click(); await gone(A, 'Cacher le cadeau'); assert.equal(await cat(A, 'Surprises').count(), 0, 'catégorie perso cachée avec ' + n); await title(A, 'Planning'); }
+    await btn(A, 'Sacha').click(); await seen(A, 'Cacher le cadeau'); await cat(A, 'Surprises').waitFor(); await everyone(A); await cat(A, 'Planning').click();
     await A.getByText('Cacher le cadeau').click(); await settings(A); await seen(A, 'Vous (perso)'); if (shots) await A.screenshot({ path: shots + '/perso-fiche.png', fullPage: true }); await btn(A, 'Retour').click(); await btn(A, 'Retour').click();
     const absent = async () => { await B.waitForTimeout(600); assert.equal(await B.getByText('Cacher le cadeau').count(), 0, "la tâche perso n'apparaît pas chez l'autre"); assert.equal(await cat(B, 'Surprises').count(), 0); };
     await absent();
     await btn(A, 'Paramètres').click(); await btn(A, 'Partager Surprises').click(); await btn(A, 'Partager').click(); await cat(B, 'Surprises').waitFor(); await seen(B, 'Cacher le cadeau');
     await cat(B, 'Surprises').click(); await btn(A, 'Rendre perso Surprises').click(); if (shots) await A.screenshot({ path: shots + '/perso-reglages.png', fullPage: true }); await btn(A, 'Rendre perso').click();
-    await gone(B, 'Cacher le cadeau'); await absent(); await seen(B, 'Toutes les catégories');
+    await gone(B, 'Cacher le cadeau'); await absent(); await title(B, 'Planning');
     await btn(A, 'Supprimer Surprises').click(); await btn(A, 'Supprimer').click(); await btn(A, 'Retour').click(); await cat(A, 'Sans catégorie').click(); await seen(A, 'Cacher le cadeau'); await absent();
     // Modifiée après la suppression de sa catégorie, la tâche reste perso.
     await A.getByText('Cacher le cadeau').click(); await settings(A); await choose(A, 'Sans catégorie'); await btn(A, 'Enregistrer').click(); await btn(A, 'Retour').click(); await seen(A, 'Cacher le cadeau'); await absent();
-    await A.getByText('Cacher le cadeau').click(); await settings(A); await btn(A, 'Supprimer').click(); await gone(A, 'Cacher le cadeau'); await cat(A, 'Toutes').click(); await btn(A, 'Paramètres').click();
+    await A.getByText('Cacher le cadeau').click(); await settings(A); await btn(A, 'Supprimer').click(); await gone(A, 'Cacher le cadeau'); await cat(A, 'Planning').click(); await btn(A, 'Paramètres').click();
     for (const p of [A, B]) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rien ne dépasse');
   });
   await step('prénom partagé', async () => { const i = A.getByLabel("Prénom de l'autre personne"); await i.fill('Camille'); await i.blur(); await btn(B, 'Camille').waitFor(); });
@@ -140,7 +155,7 @@ const srv = http.createServer((q, r) => {
     const shot = (name, o) => shots && A.screenshot({ path: `${shots}/sombre-${name}.png`, ...o });
     for (const t of ['Noir', 'Nuit']) {
       await btn(A, t).click(); await btn(A, 'Icône de la nouvelle catégorie').click(); await btn(A, 'Supprimer Jardin').click(); await shot('reglages-' + t, { fullPage: true }); await btn(A, 'Garder').click(); await btn(A, 'Icône de la nouvelle catégorie').click();
-      await btn(A, 'Retour').click(); await shot('liste-' + t); await cat(A, 'Enfants').click(); await btn(A, 'Élargir les catégories').click(); await A.waitForTimeout(300); await shot('panneau-' + t); await cat(A, 'Toutes').click();
+      await btn(A, 'Retour').click(); await shot('liste-' + t); await cat(A, 'Enfants').click(); await btn(A, 'Élargir les catégories').click(); await A.waitForTimeout(300); await shot('panneau-' + t); await cat(A, 'Planning').click();
       await A.getByText('Ranger la chambre').first().click(); await shot('tache-' + t); await settings(A); await A.getByRole('button', { name: /^Catégorie : / }).click(); await shot('fiche-' + t, { fullPage: true }); await btn(A, 'Retour').click(); await btn(A, 'Retour').click(); await btn(A, 'Paramètres').click();
     }
     const js = /\/app-.*\.js/; await A.context().route(js, (r) => r.abort());
@@ -154,11 +169,11 @@ const srv = http.createServer((q, r) => {
     if (shots) await A.screenshot({ path: shots + '/liste-sauge.png' });
   });
   await step('dernier filtre gardé, propre au téléphone', async () => {
-    const on = (p, name) => p.locator(`button[aria-pressed=true]`, { hasText: name }).waitFor();
-    await btn(A, 'Camille').click(); await cat(A, 'Enfants').click(); await A.reload(); await on(A, 'Camille'); await on(A, 'Enfants'); await on(B, 'Tous');
+    const on = (p, name) => p.getByRole('button', { name: new RegExp('^' + name), pressed: true }).waitFor();
+    await btn(A, 'Camille').click(); await cat(A, 'Enfants').click(); await A.reload(); await on(A, 'Camille'); await on(A, 'Enfants'); await nobody(B);
     // Une catégorie supprimée entre-temps ne doit pas cacher les tâches.
-    await btn(A, 'Tous').click(); await cat(A, 'Jardin').click(); await btn(B, 'Paramètres').click(); await btn(B, 'Supprimer Jardin').click(); await btn(B, 'Supprimer').click(); await btn(B, 'Retour').click();
-    await on(A, 'Toutes'); await A.reload(); await on(A, 'Toutes'); await seen(A, 'Trier la cave');
+    await everyone(A); await cat(A, 'Jardin').click(); await btn(B, 'Paramètres').click(); await btn(B, 'Supprimer Jardin').click(); await btn(B, 'Supprimer').click(); await btn(B, 'Retour').click();
+    await on(A, 'Planning'); await A.reload(); await on(A, 'Planning'); await seen(A, 'Trier la cave');
   });
   await step('export', async () => { await btn(A, 'Paramètres').click(); const [d] = await Promise.all([A.waitForEvent('download'), btn(A, 'Exporter les tâches').click()]); const t = fs.readFileSync(await d.path(), 'utf8'); assert.equal(t.split('\r\n').length, 5); assert.match(t, /"Réparer l'étagère";"Non assignée";"Sans catégorie"/); await btn(A, 'Retour').click(); });
   await step('hors ligne : ouverture, ajout, puis envoi au retour', async () => {

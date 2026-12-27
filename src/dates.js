@@ -60,7 +60,6 @@ export function group(tasks, e) {
 }
 
 const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
-export const longDay = (d) => cap(d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
 export const fullDay = (s) => new Date(s + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 export const shortDay = (s, e) => cap(new Date(s + 'T12:00:00').toLocaleDateString('fr-FR', {
   weekday: 'short', day: 'numeric', month: 'short', ...(s.slice(0, 4) === e.today.slice(0, 4) ? {} : { year: 'numeric' }),
