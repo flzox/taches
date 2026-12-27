@@ -102,6 +102,7 @@ const srv = http.createServer((q, r) => {
   await step('thème propre au téléphone, gardé', async () => {
     await btn(A, 'Vert sauge').click(); await A.reload(); await btn(A, 'Ajouter une tâche').waitFor();
     const h = (p) => p.evaluate(() => document.documentElement.style.getPropertyValue('--head')); assert.equal(await h(A), '#d6e6d9'); assert.equal(await h(B), '#fbebb8');
+    const bar = (p) => p.evaluate(async () => (await (await fetch(document.querySelector('link[rel=manifest]').href)).json()).theme_color); assert.equal(await bar(A), '#d6e6d9'); assert.equal(await bar(B), '#fbebb8');
     if (shots) await A.screenshot({ path: shots + '/liste-sauge.png' });
   });
   await step('dernier filtre gardé, propre au téléphone', async () => {

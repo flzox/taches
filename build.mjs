@@ -3,6 +3,7 @@
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { THEMES, manifestOf } from './src/themes.js';
 
 const essai = process.argv.includes('--essai');
 const out = essai ? 'essai' : 'docs';
@@ -10,6 +11,8 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out);
 cpSync('public', out, { recursive: true });
 cpSync('node_modules/@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2', `${out}/outfit.woff2`);
+const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'));
+for (const t of THEMES) writeFileSync(`${out}/${manifestOf(t)}`, JSON.stringify({ ...manifest, theme_color: t.head }, null, 2));
 const res = await build({
   entryPoints: { app: 'src/app.jsx', style: 'src/style.css' }, outdir: out, entryNames: '[name]-[hash]', chunkNames: '[name]-[hash]', splitting: true, bundle: true, minify: true,
   format: 'esm', target: 'es2022', jsx: 'automatic', jsxImportSource: 'preact', external: ['./outfit.woff2'], metafile: true,
