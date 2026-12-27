@@ -61,6 +61,7 @@ const srv = http.createServer((q, r) => {
   await step('supprimer puis annuler', async () => {
     await A.getByText('Trier la cave', { exact: true }).click(); await btn(A, 'Supprimer').click(); await gone(B, 'Trier la cave');
     if (shots) await A.screenshot({ path: shots + '/annuler.png' });
+    assert.ok(await A.evaluate(() => { const r = document.querySelector('.toast').getBoundingClientRect(); return !!document.elementFromPoint(r.left + 12, r.top + r.height / 2).closest('.toast'); }), 'message entier, devant la colonne');
     await btn(A, 'Annuler').click(); await seen(B, 'Trier la cave');
   });
   await step('sous-tâches', async () => {

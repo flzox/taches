@@ -69,7 +69,7 @@ b { font-weight: 500; }
 .sub .icon { color: var(--mute); }
 .link { align-self: flex-start; min-height: 48px; padding: 0; font-weight: 600; }
 .plus { position: fixed; right: max(20px, calc(50vw - 240px)); bottom: calc(24px + env(safe-area-inset-bottom)); width: 56px; height: 56px; padding: 0; border-radius: 28px; background: var(--acc); color: var(--on); display: grid; place-items: center; box-shadow: 0 4px 14px rgb(30 30 50 / .28); }
-.toast { position: fixed; left: max(16px, calc(50vw - 244px)); right: max(92px, calc(50vw - 168px)); bottom: calc(24px + env(safe-area-inset-bottom)); min-height: 56px; padding: 4px 8px 4px 16px; border-radius: 14px; background: var(--acc); color: var(--on); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.toast { position: fixed; z-index: 3; left: max(16px, calc(50vw - 244px)); right: max(92px, calc(50vw - 168px)); bottom: calc(24px + env(safe-area-inset-bottom)); min-height: 56px; padding: 4px 8px 4px 16px; border-radius: 14px; background: var(--acc); color: var(--on); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .toast button { min-height: 48px; padding: 0 8px; font-weight: 700; text-decoration: underline; }
 .bar { background: var(--head); padding: 8px 16px 8px 4px; display: flex; align-items: center; gap: 4px; }
 .bar h1 { font-size: 22px; font-weight: 700; }
