@@ -27,7 +27,11 @@ const srv = http.createServer((q, r) => {
   const cat = (p, name) => p.getByRole('navigation').getByRole('button', { name: new RegExp(`^${name} \\(`) });
   const seen = (p, t) => p.getByText(t, { exact: true }).first().waitFor();
   const gone = (p, t) => p.getByText(t, { exact: true }).first().waitFor({ state: 'detached' });
-  const add = async (p, title, ...chips) => { await btn(p, 'Ajouter une tâche').click(); await p.getByLabel('Tâche', { exact: true }).fill(title); for (const c of chips) await btn(p, c).click(); await btn(p, 'Enregistrer').click(); await seen(p, title); };
+  const GROUPS = { Catégorie: ['Travaux', 'Enfants', 'Vie quotidienne', 'Sans catégorie'], Échéance: ['Sans échéance', "Aujourd'hui", 'Cette semaine', 'La semaine prochaine', 'Ce mois-ci', 'Date précise'], Répétition: ['Jamais', 'Chaque jour', 'Chaque semaine', 'Chaque mois'] };
+  // Déplie la bonne ligne de la fiche, puis choisit. Ce qui n'est dans aucun groupe est une personne.
+  const choose = async (p, name) => { await p.getByRole('button', { name: new RegExp('^' + (Object.keys(GROUPS).find((g) => GROUPS[g].includes(name)) || 'Pour qui') + ' : ') }).click(); await p.locator('.choices').getByRole('button', { name, exact: true }).click(); };
+  const settings = (p) => p.getByRole('button', { name: 'Modifier les réglages' }).click();
+  const add = async (p, title, ...chips) => { await btn(p, 'Ajouter une tâche').click(); await p.getByLabel('Tâche', { exact: true }).fill(title); for (const c of chips) await choose(p, c); await btn(p, 'Enregistrer').click(); await seen(p, title); };
   const A = await phone('un@exemple.fr', 'Sacha Test'); await btn(A, 'Ajouter une tâche').waitFor();
   const B = await phone('deux@exemple.fr', 'Alex Test', 360); await btn(B, 'Ajouter une tâche').waitFor();
 
@@ -52,14 +56,14 @@ const srv = http.createServer((q, r) => {
     await cat(B, 'Toutes').click(); await seen(B, 'Acheter du pain');
     for (const p of [A, B]) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rien ne dépasse');
   });
-  await step('modifier', async () => { await A.getByText('Acheter du pain', { exact: true }).click(); if (shots) await A.screenshot({ path: shots + '/fiche.png', fullPage: true }); await A.getByLabel('Tâche', { exact: true }).fill('Acheter du pain et du lait'); await A.keyboard.press('Enter'); await seen(B, 'Acheter du pain et du lait'); });
+  await step('modifier', async () => { await A.getByText('Acheter du pain', { exact: true }).click(); await settings(A); if (shots) await A.screenshot({ path: shots + '/fiche.png', fullPage: true }); await A.getByLabel('Tâche', { exact: true }).fill('Acheter du pain et du lait'); await A.keyboard.press('Enter'); await seen(B, 'Acheter du pain et du lait'); await A.getByRole('heading', { name: 'Acheter du pain et du lait' }).waitFor(); await btn(A, 'Retour').click(); await btn(A, 'Ajouter une tâche').waitFor(); });
   await step('fait / remettre', async () => {
     await btn(B, 'Marquer comme fait : Acheter du pain et du lait').click(); await gone(A, 'Acheter du pain et du lait');
     await btn(A, 'Voir les tâches faites (1)').click(); await btn(A, 'Remettre à faire : Acheter du pain et du lait').click();
     await btn(B, 'Marquer comme fait : Acheter du pain et du lait').waitFor();
   });
   await step('supprimer puis annuler', async () => {
-    await A.getByText('Trier la cave', { exact: true }).click(); await btn(A, 'Supprimer').click(); await gone(B, 'Trier la cave');
+    await A.getByText('Trier la cave', { exact: true }).click(); await settings(A); await btn(A, 'Supprimer').click(); await gone(B, 'Trier la cave'); await btn(A, 'Ajouter une tâche').waitFor(); assert.equal(await A.evaluate(() => history.state?.screen || 'list'), 'list');
     if (shots) await A.screenshot({ path: shots + '/annuler.png' });
     assert.ok(await A.evaluate(() => { const r = document.querySelector('.toast').getBoundingClientRect(); return !!document.elementFromPoint(r.left + 12, r.top + r.height / 2).closest('.toast'); }), 'message entier, devant la colonne');
     await btn(A, 'Annuler').click(); await seen(B, 'Trier la cave');
@@ -68,24 +72,37 @@ const srv = http.createServer((q, r) => {
     const line = (p, t) => p.locator('.body b').filter({ hasText: t }); // le titre peut être suivi de « (1/2) »
     const field = (p) => p.getByLabel('Nouvelle sous-tâche');
     await line(A, 'Ranger la chambre').click(); // tâche sans sous-tâches au départ
-    for (const s of ['Trier les jouets', 'Changer les draps']) { await field(A).fill(s); await btn(A, 'Ajouter').click(); await seen(A, s); }
-    await field(A).fill("Passer l'aspirateur"); await field(A).press('Enter'); await seen(A, "Passer l'aspirateur");
+    for (const s of ['Trier les jouets', 'Changer les draps']) { await field(A).fill(s); await field(A).press('Enter'); await seen(A, s); }
+    // Écrite mais pas validée : gardée en quittant l'écran, par le bouton retour du téléphone ou par celui de l'appli.
+    await field(A).fill("Passer l'aspirateur"); await A.goBack(); await A.getByText('(0/3)').waitFor(); await line(A, 'Ranger la chambre').click();
     await B.getByRole('button', { name: 'Ranger la chambre (0/3)' }).last().waitFor();
     // Les deux cochent en même temps, chacun la sienne.
     await line(B, 'Ranger la chambre').click(); await seen(B, 'Trier les jouets');
     await Promise.all([btn(A, 'Fait : Trier les jouets').click(), btn(B, 'Fait : Changer les draps').click()]);
     for (const p of [A, B]) for (const s of ['Trier les jouets', 'Changer les draps']) await p.locator('.sub.done', { hasText: s }).waitFor();
     if (shots) { await A.screenshot({ path: shots + '/sous-taches.png', fullPage: true }); }
-    await btn(B, 'Enregistrer').click(); await btn(A, 'Retour').click();
+    await btn(B, 'Retour').click(); await btn(A, 'Retour').click();
     for (const p of [A, B]) await p.getByText('(2/3)').waitFor();
     if (shots) await A.screenshot({ path: shots + '/liste-sous-taches.png' });
     await line(A, 'Ranger la chambre').click(); await btn(A, "Retirer Passer l'aspirateur").click(); await B.getByText('(2/2)').waitFor();
-    await btn(A, 'Supprimer').click(); await line(B, 'Ranger la chambre').waitFor({ state: 'detached' }); await btn(A, 'Annuler').click(); await line(B, 'Ranger la chambre').click();
+    await settings(A); await btn(A, 'Supprimer').click(); await line(B, 'Ranger la chambre').waitFor({ state: 'detached' }); await btn(A, 'Annuler').click(); await line(B, 'Ranger la chambre').click();
     assert.equal(await B.locator('.sub.done').count(), 2, 'annuler rend aussi les sous-tâches'); await btn(B, 'Retour').click();
-    // Nouvelle tâche : une sous-tâche écrite mais pas ajoutée est gardée.
-    await btn(B, 'Ajouter une tâche').click(); await B.getByLabel('Tâche', { exact: true }).fill('Préparer le voyage'); await field(B).fill('Valises'); await btn(B, 'Ajouter').click();
-    await field(B).fill('Billets'); await btn(B, 'Enregistrer').click(); await A.getByText('(0/2)').waitFor();
-    await line(A, 'Préparer le voyage').click(); await btn(A, 'Supprimer').click(); await line(B, 'Préparer le voyage').waitFor({ state: 'detached' });
+  });
+  await step('répétition : la tâche passe à sa prochaine date', async () => {
+    const day = (n) => A.evaluate((k) => { const d = new Date(); d.setDate(d.getDate() + k); return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }); }, n);
+    await add(A, 'Sortir les poubelles', 'Alex', 'Chaque semaine'); await A.getByRole('img', { name: 'Chaque semaine' }).waitFor(); await seen(B, 'Sortir les poubelles');
+    await A.getByText('Sortir les poubelles').click(); const f = A.getByLabel('Nouvelle sous-tâche'); await f.fill('Bac jaune'); await f.press('Enter'); await btn(A, 'Fait : Bac jaune').click(); await seen(A, 'Sous-tâches (1/1)');
+    if (shots) await A.screenshot({ path: shots + '/tache.png' }); await settings(A); if (shots) await A.screenshot({ path: shots + '/reglages-tache.png' });
+    await A.getByRole('button', { name: /^Catégorie : / }).click(); if (shots) await A.screenshot({ path: shots + '/reglages-deplies.png' }); await A.goBack(); await btn(A, 'Retour').click();
+    await btn(B, 'Marquer comme fait : Sortir les poubelles').click(); await B.locator('.toast', { hasText: await day(7) }).waitFor(); if (shots) await B.screenshot({ path: shots + '/revient.png' });
+    for (const p of [A, B]) { await p.locator('.task', { hasText: await day(7) }).filter({ hasText: 'Sortir les poubelles (0/1)' }).waitFor(); }
+    await btn(B, 'Annuler').click(); await A.locator('.task', { hasText: 'Sortir les poubelles (1/1)' }).waitFor(); assert.equal(await A.locator('.task', { hasText: await day(7) }).filter({ hasText: 'poubelles' }).count(), 0);
+    // Cochée depuis la tâche ouverte, elle revient aussi, et on retrouve la liste.
+    await A.getByText('Sortir les poubelles').click(); await btn(A, 'Marquer comme fait : Sortir les poubelles').click(); await A.locator('.toast', { hasText: 'Prochaine fois' }).waitFor();
+    await A.getByText('Sortir les poubelles').click(); await settings(A); await choose(A, 'Sans échéance'); await A.getByRole('button', { name: 'Répétition : Jamais' }).waitFor(); await btn(A, 'Supprimer').click(); await gone(B, 'Sortir les poubelles');
+  });
+  await step("tâche ouverte, supprimée par l'autre : retour à la liste", async () => {
+    await add(A, 'Éphémère'); await B.getByText('Éphémère').click(); await A.getByText('Éphémère').click(); await settings(A); await btn(A, 'Supprimer').click(); await btn(B, 'Ajouter une tâche').waitFor();
   });
   await step('bouton retour du téléphone', async () => { await A.getByText('Trier la cave', { exact: true }).click(); await A.goBack(); await btn(A, 'Ajouter une tâche').waitFor(); assert.equal(A.url(), url); });
   await step('catégories partagées, suppression sans perte', async () => {
@@ -104,7 +121,7 @@ const srv = http.createServer((q, r) => {
     await cat(A, 'Surprises').click(); await add(A, 'Cacher le cadeau'); await A.getByRole('img', { name: 'Perso' }).waitFor(); if (shots) await A.screenshot({ path: shots + '/perso-liste.png' });
     await btn(A, 'Élargir les catégories').click(); await A.waitForTimeout(300); if (shots) await A.screenshot({ path: shots + '/perso-panneau.png' }); await cat(A, 'Toutes').click();
     await btn(A, 'Alex').click(); await gone(A, 'Cacher le cadeau'); await btn(A, 'Sacha').click(); await seen(A, 'Cacher le cadeau'); await btn(A, 'Tous').click();
-    await A.getByText('Cacher le cadeau').click(); await seen(A, 'Cette catégorie est perso : la tâche est pour vous.'); if (shots) await A.screenshot({ path: shots + '/perso-fiche.png', fullPage: true }); await btn(A, 'Retour').click();
+    await A.getByText('Cacher le cadeau').click(); await settings(A); await seen(A, 'Vous (perso)'); if (shots) await A.screenshot({ path: shots + '/perso-fiche.png', fullPage: true }); await btn(A, 'Retour').click(); await btn(A, 'Retour').click();
     const absent = async () => { await B.waitForTimeout(600); assert.equal(await B.getByText('Cacher le cadeau').count(), 0, "la tâche perso n'apparaît pas chez l'autre"); assert.equal(await cat(B, 'Surprises').count(), 0); };
     await absent();
     await btn(A, 'Paramètres').click(); await btn(A, 'Partager Surprises').click(); await btn(A, 'Partager').click(); await cat(B, 'Surprises').waitFor(); await seen(B, 'Cacher le cadeau');
@@ -112,8 +129,8 @@ const srv = http.createServer((q, r) => {
     await gone(B, 'Cacher le cadeau'); await absent(); await seen(B, 'Toutes les catégories');
     await btn(A, 'Supprimer Surprises').click(); await btn(A, 'Supprimer').click(); await btn(A, 'Retour').click(); await cat(A, 'Sans catégorie').click(); await seen(A, 'Cacher le cadeau'); await absent();
     // Modifiée après la suppression de sa catégorie, la tâche reste perso.
-    await A.getByText('Cacher le cadeau').click(); await btn(A, 'Sans catégorie').click(); await btn(A, 'Enregistrer').click(); await seen(A, 'Cacher le cadeau'); await absent();
-    await A.getByText('Cacher le cadeau').click(); await btn(A, 'Supprimer').click(); await gone(A, 'Cacher le cadeau'); await cat(A, 'Toutes').click(); await btn(A, 'Paramètres').click();
+    await A.getByText('Cacher le cadeau').click(); await settings(A); await choose(A, 'Sans catégorie'); await btn(A, 'Enregistrer').click(); await btn(A, 'Retour').click(); await seen(A, 'Cacher le cadeau'); await absent();
+    await A.getByText('Cacher le cadeau').click(); await settings(A); await btn(A, 'Supprimer').click(); await gone(A, 'Cacher le cadeau'); await cat(A, 'Toutes').click(); await btn(A, 'Paramètres').click();
     for (const p of [A, B]) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rien ne dépasse');
   });
   await step('prénom partagé', async () => { const i = A.getByLabel("Prénom de l'autre personne"); await i.fill('Camille'); await i.blur(); await btn(B, 'Camille').waitFor(); });
@@ -122,7 +139,7 @@ const srv = http.createServer((q, r) => {
     for (const t of ['Noir', 'Nuit']) {
       await btn(A, t).click(); await btn(A, 'Icône de la nouvelle catégorie').click(); await btn(A, 'Supprimer Jardin').click(); await shot('reglages-' + t, { fullPage: true }); await btn(A, 'Garder').click(); await btn(A, 'Icône de la nouvelle catégorie').click();
       await btn(A, 'Retour').click(); await shot('liste-' + t); await cat(A, 'Enfants').click(); await btn(A, 'Élargir les catégories').click(); await A.waitForTimeout(300); await shot('panneau-' + t); await cat(A, 'Toutes').click();
-      await A.getByText('Ranger la chambre').first().click(); await shot('fiche-' + t, { fullPage: true }); await btn(A, 'Retour').click(); await btn(A, 'Paramètres').click();
+      await A.getByText('Ranger la chambre').first().click(); await shot('tache-' + t); await settings(A); await A.getByRole('button', { name: /^Catégorie : / }).click(); await shot('fiche-' + t, { fullPage: true }); await btn(A, 'Retour').click(); await btn(A, 'Retour').click(); await btn(A, 'Paramètres').click();
     }
     const js = /\/app-.*\.js/; await A.context().route(js, (r) => r.abort());
     const p = await A.context().newPage(); await p.addInitScript(() => { Object.defineProperty(navigator, 'serviceWorker', { value: undefined }); });

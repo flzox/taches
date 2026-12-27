@@ -1,12 +1,12 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import * as store from './link.js';
-import { WHEN, currentWhen, ends, group, iso, longDay, shortDay } from './dates.js';
+import { REPEAT, WHEN, currentWhen, ends, fullDay, group, iso, longDay, nextDue, shortDay } from './dates.js';
 import { THEMES, applyTheme, saveTheme, savedTheme } from './themes.js';
 import { toCsv } from './csv.js';
 import { clearCopy, saveCopy } from './copy.js';
 import { saveFilters, savedFilters } from './filters.js';
-import { ALL_ICON, ICONS, LOCK_ICON, NONE_ICON, iconOf } from './icons.js';
+import { ALL_ICON, DAY_ICON, EDIT_ICON, ICONS, LOCK_ICON, NONE_ICON, PLUS_ICON, REPEAT_ICON, USER_ICON, iconOf } from './icons.js';
 import { progress, sorted } from './subs.js';
 import { keepUpToDate, setBusy } from './update.js';
 
@@ -26,6 +26,7 @@ const Drawing = ({ svg, size = 21 }) => (
 const Chip = ({ on, onClick, children }) => (
   <button type="button" class="chip" aria-pressed={on} onClick={onClick}>{children}</button>
 );
+const nameIn = (list, k) => list.find(([x]) => x === k)?.[1];
 const Head = ({ title }) => (
   <header class="bar"><button type="button" class="icon" aria-label="Retour" onClick={() => history.back()}>
     <Icon d="M15 5l-7 7 7 7" /></button><h1>{title}</h1></header>
@@ -50,6 +51,7 @@ function App() {
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState('');
   const [screen, setScreen] = useState('list');
+  const [openId, setOpenId] = useState(null);
   const [draft, setDraft] = useState(null);
   const [who, setWho] = useState(() => savedFilters().who);
   const [cat, setCat] = useState(() => savedFilters().cat);
@@ -122,8 +124,17 @@ function App() {
   const label = (k) => ({ b: 'Les deux', n: 'Non assignée' }[k] || settings.names[k] || (k === mySlot ? 'Moi' : 'Autre'));
   const catName = (id) => settings.cats.find((c) => c.id === id)?.name || NONE;
   const known = (id) => (settings.cats.some((c) => c.id === id) ? id : '');
-  const ctx = { settings, tasks, e, mySlot, other, label, catName, known, own, run, setToast, user };
+  const tick = (t) => {
+    if (!t.repeat || !t.due || t.done) { run(store.setDone(t.id, !t.done)); return; }
+    const due = nextDue(t, e.today);
+    const subs = Object.entries(t.subs || {});
+    run(store.reschedule(t.id, { due, when: 'date' }, Object.fromEntries(subs.map(([k]) => [k, false]))));
+    setToast({ text: `Fait. Prochaine fois : ${shortDay(due, e).toLowerCase()}`, undo: () => run(store.reschedule(t.id, t, Object.fromEntries(subs.map(([k, s]) => [k, s.done])))) });
+  };
+  const edit = (t) => { setDraft({ ...t, cat: known(t.cat) || (own(t.cat) ? t.cat : ''), when: currentWhen(t, e) }); go('form'); };
+  const ctx = { settings, tasks, e, mySlot, other, label, catName, known, own, run, tick, edit, setToast, user };
 
+  if (screen === 'task') return <Task key={openId} {...ctx} task={tasks.find((t) => t.id === openId)} />;
   if (screen === 'form' && draft) {
     return <Form {...ctx} draft={draft} setDraft={setDraft} />;
   }
@@ -137,10 +148,10 @@ function App() {
   const groups = group(todo, e);
   if (showDone && done.length) groups.push({ key: 'done', label: 'Fait', items: done });
 
-  const open = (t) => { setDraft({ ...t, cat: known(t.cat) || (own(t.cat) ? t.cat : ''), when: currentWhen(t, e) }); go('form'); };
+  const open = (t) => { setOpenId(t.id); go('task'); };
   const add = () => {
     const last = settings.cats.filter((c) => !own(c.id)).pop()?.id || '';
-    setDraft({ id: null, title: '', who: who === 'all' ? 'n' : who, cat: activeCat === 'all' ? last : activeCat, when: '', due: '' });
+    setDraft({ id: null, title: '', who: who === 'all' ? 'n' : who, cat: activeCat === 'all' ? last : activeCat, when: '', due: '', repeat: '' });
     go('form');
   };
   const count = (k) => tasks.filter((t) => !t.done && mine(t) && (k === 'all' || known(t.cat) === k)).length;
@@ -187,9 +198,9 @@ function App() {
                 return (
                   <div class={'task' + (t.done ? ' done' : '')} key={t.id}>
                     <button type="button" class="tick" aria-label={(t.done ? 'Remettre à faire : ' : 'Marquer comme fait : ') + t.title}
-                      onClick={() => run(store.setDone(t.id, !t.done))}><span><Icon d={CHECK} size={14} w={3.2} /></span></button>
+                      onClick={() => tick(t)}><span><Icon d={CHECK} size={14} w={3.2} /></span></button>
                     <button type="button" class="body" onClick={() => open(t)}><b>{t.title}{progress(t.subs) && <small> {progress(t.subs)}</small>}</b>
-                      {meta && <span class={g.key === 'late' ? 'late' : ''}>{meta}</span>}</button>
+                      {(meta || t.repeat) && <span class={g.key === 'late' ? 'late' : ''}>{t.repeat && <i class="again" role="img" aria-label={nameIn(REPEAT, t.repeat)}><Drawing svg={REPEAT_ICON} size={13} /></i>}{meta}</span>}</button>
                     <span class="who" role="img" aria-label={own(t.cat) ? 'Perso' : label(t.who)}>{own(t.cat) ? <Drawing svg={LOCK_ICON} size={17} /> : (t.who === 'b' ? [mySlot, other] : [t.who]).map((k) => (
                       <i key={k} class={k}>{k !== 'n' && initials(k)}</i>))}</span>
                   </div>);
@@ -207,35 +218,64 @@ function App() {
   );
 }
 
-function Form({ settings, tasks, e, mySlot, other, label, known, own, run, setToast, draft: d, setDraft }) {
+// Une tâche ouverte : ses sous-tâches d'abord, et un résumé de ses réglages, qui ouvre la fiche.
+function Task({ task: t, settings, e, label, catName, known, own, run, tick, edit }) {
+  const [text, setText] = useState('');
+  const written = useRef('');
+  const write = (v) => { written.current = v; setText(v); };
+  const add = () => {
+    const title = written.current.trim();
+    if (!t || !title) return;
+    write('');
+    run(store.setSub(t.id, ...store.newSub(title)));
+  };
+  // Un texte écrit mais pas validé est gardé, même si on quitte l'écran avec le bouton retour du téléphone.
+  const leaving = useRef(add);
+  leaving.current = add;
+  useEffect(() => () => leaving.current(), []);
+  useEffect(() => { if (!t) history.back(); }, [!t]); // supprimée ou rendue perso par l'autre personne
+  if (!t) return null;
+  const subs = sorted(t.subs);
+  const [color, , svg] = known(t.cat) ? ICONS[iconOf(settings, t.cat)] : ['encre', '', NONE_ICON];
+  const when = currentWhen(t, e);
+  const facts = [[svg, catName(t.cat), color], own(t.cat) ? [LOCK_ICON, 'Perso'] : [USER_ICON, label(t.who)],
+    t.due && [DAY_ICON, when === 'date' || t.due < e.today ? shortDay(t.due, e) : nameIn(WHEN, when), t.due < e.today && !t.done ? 'late' : ''], t.repeat && [REPEAT_ICON, nameIn(REPEAT, t.repeat)]].filter(Boolean);
+  const summary = (
+    <button type="button" class="summary" onClick={() => edit(t)}><span class="facts">{facts.map(([d, l, c]) => <span key={d} class={c || undefined}><Drawing svg={d} size={18} />{l}</span>)}</span>
+      <span class="sr">Modifier les réglages</span><Drawing svg={EDIT_ICON} size={20} /></button>
+  );
+  return (
+    <div class="page"><Head title="Tâche" />
+      <main class="fields">
+        <div class={'task whole' + (t.done ? ' done' : '')}><button type="button" class="tick" aria-label={(t.done ? 'Remettre à faire : ' : 'Marquer comme fait : ') + t.title}
+          onClick={() => { tick(t); history.back(); }}><span><Icon d={CHECK} size={16} w={3.2} /></span></button><h2>{t.title}</h2></div>
+        {!subs.length && summary}
+        <section><h3>Sous-tâches{progress(t.subs) && ` ${progress(t.subs)}`}</h3>
+          {subs.map(([id, s]) => (
+            <div class={'task sub' + (s.done ? ' done' : '')} key={id}>
+              <button type="button" class="line" aria-pressed={s.done} aria-label={'Fait : ' + s.title} onClick={() => run(store.setSubDone(t.id, id, !s.done))}>
+                <span class="tick"><span><Icon d={CHECK} size={14} w={3.2} /></span></span><b>{s.title}</b></button>
+              <button type="button" class="icon" aria-label={'Retirer ' + s.title} onClick={() => run(store.removeSub(t.id, id))}><Icon d="M7 7l10 10M17 7L7 17" size={20} /></button>
+            </div>))}
+          <div class="task add"><Drawing svg={PLUS_ICON} size={20} /><input aria-label="Nouvelle sous-tâche" placeholder="Ajouter une sous-tâche" maxLength={200} autocomplete="off" enterkeyhint="done" value={text}
+            onInput={(ev) => write(ev.currentTarget.value)} onBlur={add} onKeyDown={(ev) => { if (ev.key === 'Enter' && !ev.isComposing) add(); }} /></div></section>
+        {subs.length > 0 && summary}
+      </main></div>
+  );
+}
+
+function Form({ settings, tasks, e, mySlot, other, label, catName, known, own, run, setToast, draft: d, setDraft }) {
   const [missing, setMissing] = useState(false);
+  const [unfolded, setUnfolded] = useState('');
   const input = useRef(null);
   const set = (o) => setDraft({ ...d, ...o });
   useEffect(() => { if (!d.id) input.current?.focus(); }, []);
-  // Sur une tâche existante, chaque geste sur une sous-tâche est enregistré aussitôt. Sur une nouvelle, avec la tâche.
-  const live = d.id ? tasks.find((t) => t.id === d.id) : null;
-  const subs = (d.id ? live?.subs : d.subs) || {};
-  const [newSub, setNewSub] = useState('');
-  const withNew = () => {
-    if (!newSub.trim()) return d;
-    const [id, sub] = store.newSub(newSub.trim());
-    setNewSub('');
-    if (d.id) { run(store.setSub(d.id, id, sub)); return d; }
-    const next = { ...d, subs: { ...subs, [id]: sub } };
-    setDraft(next);
-    return next;
-  };
-  const tickSub = (id, s) => (d.id ? run(store.setSubDone(d.id, id, !s.done)) : set({ subs: { ...subs, [id]: { ...s, done: !s.done } } }));
-  const dropSub = (id) => {
-    if (d.id) { run(store.removeSub(d.id, id)); return; }
-    const { [id]: _, ...rest } = subs;
-    set({ subs: rest });
-  };
   const save = (ev) => {
     ev.preventDefault();
     if (!d.title.trim()) { setMissing(true); input.current?.focus(); return; }
-    const t = withNew();
-    run(store.saveTask(own(t.cat) ? { ...t, who: mySlot } : t));
+    const old = tasks.find((t) => t.id === d.id);
+    const same = old && old.repeat === d.repeat && old.due === d.due;
+    run(store.saveTask({ ...d, who: own(d.cat) ? mySlot : d.who, repeatFrom: !d.repeat ? '' : (same && old.repeatFrom) || d.due }));
     history.back();
   };
   const remove = () => {
@@ -244,44 +284,43 @@ function Form({ settings, tasks, e, mySlot, other, label, known, own, run, setTo
       run(store.removeTask(d.id));
       setToast({ text: 'Tâche supprimée.', undo: () => run(store.restoreTask(old)) });
     }
-    history.back();
+    history.go(-2); // la fiche, puis la tâche
   };
   // La tâche d'une catégorie perso supprimée reste perso tant qu'on ne choisit pas une autre catégorie.
   const [lost] = useState(own(d.cat) && !known(d.cat) ? d.cat : '');
-  const chips = (cats) => <div class="chips">{cats.map((c) => <Chip key={c.id} on={known(d.cat) === c.id} onClick={() => set({ cat: c.id || lost })}>{c.name}</Chip>)}</div>;
+  const catChoice = (c) => [c.id, c.name, ICONS[iconOf(settings, c.id)][2]];
   const perso = settings.cats.filter((c) => own(c.id));
-  const Group = ({ name, options, value, pick }) => (
-    <div role="group" aria-label={name} class="field"><span class="label">{name}</span>
-      <div class="chips">{options.map(([k, l]) => <Chip key={k} on={value === k} onClick={() => pick(k)}>{l}</Chip>)}</div></div>
-  );
+  const [color, , svg] = known(d.cat) ? ICONS[iconOf(settings, d.cat)] : ['encre', '', NONE_ICON];
+  const pickDue = (k) => { const due = k === 'date' ? d.due || e.today : e[k] || ''; set({ when: k, due, ...(!due && { repeat: '' }) }); };
+  const pickRepeat = (k) => set({ repeat: k, ...(k && !d.due && { when: 'today', due: e.today }) });
+  const Choices = (list, value, pick) => list.map(([k, l, icon]) => (
+    <button type="button" key={k} aria-pressed={value === k} onClick={() => { pick(k); setUnfolded(''); }}>
+      {icon && <Drawing svg={icon} size={20} />}<span>{l}</span>{value === k && <Icon d={CHECK} size={18} w={2.4} />}</button>));
+  // Une ligne par réglage : son choix actuel à droite, la liste dessous quand on la touche.
+  const Line = (name, value, icon, choices, { tint = '', below } = {}) => {
+    const on = unfolded === name;
+    const inside = <><span class={tint ? 'sign ' + tint : 'sign'}><Drawing svg={icon} size={20} /></span><span class="what">{name}</span><span class="value">{value}</span></>;
+    return (<div class={'setting' + (on ? ' on' : '')} key={name}>
+      {choices ? <button type="button" class="head" aria-expanded={on} aria-label={`${name} : ${value}`} onClick={() => setUnfolded(on ? '' : name)}>{inside}<Icon d="M6 9l6 6 6-6" size={18} /></button> : <div class="head">{inside}<i /></div>}
+      {on && <div class="choices" role="group" aria-label={name}>{choices}</div>}{below}</div>);
+  };
   return (
     <form class="page" onSubmit={save}>
-      <Head title={d.id ? 'Modifier la tâche' : 'Nouvelle tâche'} />
+      <Head title={d.id ? 'Réglages de la tâche' : 'Nouvelle tâche'} />
       <div class="fields">
-        <div class="field"><label class="label" for="titre">Tâche</label>
-          <input id="titre" ref={input} type="text" maxLength={200} autocomplete="off" enterkeyhint="done" value={d.title} placeholder="Que faut-il faire ?"
-            aria-invalid={missing} onInput={(ev) => { setMissing(false); set({ title: ev.currentTarget.value }); }} />
+        <div class="field"><input ref={input} type="text" aria-label="Tâche" maxLength={200} autocomplete="off" enterkeyhint="done" value={d.title} placeholder="Que faut-il faire ?"
+          aria-invalid={missing} onInput={(ev) => { setMissing(false); set({ title: ev.currentTarget.value }); }} />
           {missing && <p class="error" role="alert">Écrivez d'abord ce qu'il faut faire.</p>}</div>
-        <div role="group" aria-label="Sous-tâches" class="field"><span class="label">Sous-tâches{progress(subs) && ` ${progress(subs)}`}</span>
-          {sorted(subs).length > 0 && <div>{sorted(subs).map(([id, s]) => (
-            <div class={'task sub' + (s.done ? ' done' : '')} key={id}>
-              <button type="button" class="tick" aria-pressed={s.done} aria-label={'Fait : ' + s.title} onClick={() => tickSub(id, s)}>
-                <span><Icon d={CHECK} size={16} w={3.2} /></span></button>
-              <b>{s.title}</b>
-              <button type="button" class="icon" aria-label={'Retirer ' + s.title} onClick={() => dropSub(id)}><Icon d="M7 7l10 10M17 7L7 17" size={20} /></button>
-            </div>))}</div>}
-          <div class="new"><input aria-label="Nouvelle sous-tâche" placeholder="Nouvelle sous-tâche" maxLength={200} autocomplete="off" enterkeyhint="done" value={newSub}
-            onInput={(ev) => setNewSub(ev.currentTarget.value)}
-            onKeyDown={(ev) => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); withNew(); } }} />
-            <button type="button" class="outline" onClick={withNew}>Ajouter</button></div></div>
-        <div role="group" aria-label="Catégorie" class="field"><span class="label">Catégorie</span>
-          {chips([...settings.cats.filter((c) => !own(c.id)), { id: '', name: NONE }])}
-          {perso.length > 0 && <><p class="lock"><Drawing svg={LOCK_ICON} size={15} />Perso</p>{chips(perso)}</>}</div>
-        {own(d.cat) ? <div class="field"><span class="label">Pour qui</span><p class="small">{lost === d.cat ? 'Cette tâche est perso : elle est pour vous.' : 'Cette catégorie est perso : la tâche est pour vous.'}</p></div>
-          : Group({ name: 'Pour qui', value: d.who, options: [mySlot, other, 'b', 'n'].map((k) => [k, label(k)]), pick: (k) => set({ who: k }) })}
-        {Group({ name: 'Échéance', value: d.when, options: WHEN, pick: (k) => set({ when: k, due: k === 'date' ? d.due || e.today : e[k] || '' }) })}
-        {d.when === 'date' && <div><label class="small" for="jour">Date précise</label>
-          <input id="jour" type="date" value={d.due} onInput={(ev) => ev.currentTarget.value && set({ due: ev.currentTarget.value })} /></div>}
+        <div class="sheet">
+          {Line('Catégorie', catName(d.cat), svg, <>
+            {Choices([...settings.cats.filter((c) => !own(c.id)).map(catChoice), ['', NONE, NONE_ICON]], known(d.cat), (k) => set({ cat: k || lost }))}
+            {perso.length > 0 && <><p class="lock"><Drawing svg={LOCK_ICON} size={15} />Perso</p>{Choices(perso.map(catChoice), d.cat, (k) => set({ cat: k }))}</>}</>, { tint: color })}
+          {Line('Pour qui', own(d.cat) ? 'Vous (perso)' : label(d.who), USER_ICON, !own(d.cat) && Choices([mySlot, other, 'b', 'n'].map((k) => [k, label(k)]), d.who, (k) => set({ who: k })))}
+          {Line('Échéance', d.when === 'date' ? shortDay(d.due, e) : nameIn(WHEN, d.when), DAY_ICON, Choices(WHEN, d.when, pickDue), {
+            below: d.when === 'date' && <div class="below"><input type="date" aria-label="Date précise" value={d.due} onInput={(ev) => ev.currentTarget.value && set({ due: ev.currentTarget.value })} /></div> })}
+          {Line('Répétition', nameIn(REPEAT, d.repeat || ''), REPEAT_ICON, Choices(REPEAT, d.repeat || '', pickRepeat), {
+            below: d.repeat && <p class="below small">Une fois cochée, elle reviendra le {fullDay(nextDue({ due: d.due, repeat: d.repeat }, e.today))}.</p> })}
+        </div>
       </div>
       <div class="actions">
         {d.id && <button type="button" class="delete" onClick={remove}>Supprimer</button>}
@@ -344,7 +383,7 @@ function Settings({ settings, tasks, mySlot, other, label, catName, known, own, 
   };
   const exportAll = () => {
     const csv = toCsv(tasks.map((t) => [t.title, label(t.who), catName(t.cat), t.due, t.done ? 'oui' : 'non',
-      sorted(t.subs).map(([, s]) => s.title + (s.done ? ' (fait)' : '')).join(', ')]));
+      sorted(t.subs).map(([, s]) => s.title + (s.done ? ' (fait)' : '')).join(', '), t.repeat ? nameIn(REPEAT, t.repeat) : '']));
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: `taches-${iso(new Date())}.csv` });
     a.click();

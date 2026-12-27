@@ -84,13 +84,13 @@ export function watch({ onSettings, onTasks, onError }) {
   const stops = [
     onSnapshot(settingsRef, opt, (s) => onSettings(s.data() || null, s.metadata.fromCache), onError),
     onSnapshot(tasksRef, opt, (q) => onTasks(
-      q.docs.map((d) => ({ who: 'n', cat: '', when: '', due: '', done: false, title: '', ...d.data({ serverTimestamps: 'estimate' }), id: d.id })),
+      q.docs.map((d) => ({ who: 'n', cat: '', when: '', due: '', repeat: '', done: false, title: '', ...d.data({ serverTimestamps: 'estimate' }), id: d.id })),
       q.metadata.fromCache), onError),
   ];
   return () => stops.forEach((f) => f());
 }
 
-const fields = ({ title, who, cat, when, due }) => ({ title: title.trim(), who, cat, when, due });
+const fields = ({ title, who, cat, when, due, repeat = '', repeatFrom = '' }) => ({ title: title.trim(), who, cat, when, due, repeat, repeatFrom });
 
 export function saveTask(t) {
   return t.id
@@ -98,6 +98,10 @@ export function saveTask(t) {
     : setDoc(doc(tasksRef), { ...fields(t), subs: t.subs || {}, done: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
 }
 export const setDone = (id, done) => updateDoc(doc(tasksRef, id), { done, doneAt: done ? serverTimestamp() : null, updatedAt: serverTimestamp() });
+// Une tâche qui se répète n'est pas « faite » : la même passe à sa prochaine date. done : { idSousTâche: faite ou non }.
+export const reschedule = (id, { due, when }, done) => updateDoc(doc(tasksRef, id), {
+  due, when, updatedAt: serverTimestamp(), ...Object.fromEntries(Object.entries(done).map(([k, v]) => [`subs.${k}.done`, v])),
+});
 export const removeTask = (id) => deleteDoc(doc(tasksRef, id));
 // Les dates venues de la copie locale redeviennent des dates Firestore.
 const date = (v) => (Number.isInteger(v?.seconds) ? new Timestamp(v.seconds, v.nanoseconds || 0) : v ?? null);

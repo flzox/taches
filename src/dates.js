@@ -25,6 +25,26 @@ export function currentWhen(task, e) {
   return ['today', 'week', 'next', 'month'].find((k) => e[k] === task.due) || 'date';
 }
 
+export const REPEAT = [
+  ['', 'Jamais'], ['j1', 'Chaque jour'], ['s1', 'Chaque semaine'], ['s2', 'Toutes les 2 semaines'], ['m1', 'Chaque mois'], ['a1', 'Chaque année'],
+];
+// Prochaine date d'une tâche qui se répète : la première après aujourd'hui et après l'échéance actuelle.
+// On compte depuis la première échéance (repeatFrom), sinon le 31 deviendrait le 28 pour toujours après février.
+export function nextDue({ due, repeat, repeatFrom }, today) {
+  const from = new Date((repeatFrom || due) + 'T12:00:00');
+  const [unit, n] = [repeat[0], Number(repeat.slice(1))];
+  const after = due > today ? due : today;
+  for (let k = 1; ; k++) {
+    let d;
+    if (unit === 'j' || unit === 's') d = plus(from, k * n * (unit === 's' ? 7 : 1));
+    else {
+      const month = from.getMonth() + k * n * (unit === 'a' ? 12 : 1);
+      d = new Date(from.getFullYear(), month, Math.min(from.getDate(), new Date(from.getFullYear(), month + 1, 0).getDate()), 12);
+    }
+    if (iso(d) > after) return iso(d);
+  }
+}
+
 export function group(tasks, e) {
   const byDue = (a, b) => (a.due || '').localeCompare(b.due || '') || a.title.localeCompare(b.title, 'fr');
   const out = { late: [], today: [], week: [], next: [], month: [], later: [], none: [] };
@@ -41,6 +61,7 @@ export function group(tasks, e) {
 
 const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
 export const longDay = (d) => cap(d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
+export const fullDay = (s) => new Date(s + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 export const shortDay = (s, e) => cap(new Date(s + 'T12:00:00').toLocaleDateString('fr-FR', {
   weekday: 'short', day: 'numeric', month: 'short', ...(s.slice(0, 4) === e.today.slice(0, 4) ? {} : { year: 'numeric' }),
 }));
