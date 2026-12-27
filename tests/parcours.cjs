@@ -120,7 +120,9 @@ const srv = http.createServer((q, r) => {
     await btn(A, 'Perso').click(); await A.getByRole('textbox', { name: 'Nouvelle catégorie' }).fill('Surprises'); await btn(A, 'Créer').click(); await btn(A, 'Partager Surprises').waitFor(); await btn(A, 'Retour').click();
     await cat(A, 'Surprises').click(); await add(A, 'Cacher le cadeau'); await A.getByRole('img', { name: 'Perso' }).waitFor(); if (shots) await A.screenshot({ path: shots + '/perso-liste.png' });
     await btn(A, 'Élargir les catégories').click(); await A.waitForTimeout(300); if (shots) await A.screenshot({ path: shots + '/perso-panneau.png' }); await cat(A, 'Toutes').click();
-    await btn(A, 'Alex').click(); await gone(A, 'Cacher le cadeau'); await btn(A, 'Sacha').click(); await seen(A, 'Cacher le cadeau'); await btn(A, 'Tous').click();
+    await cat(A, 'Surprises').click();
+    for (const n of ['Alex', 'Non assignées']) { await btn(A, n).click(); await gone(A, 'Cacher le cadeau'); assert.equal(await cat(A, 'Surprises').count(), 0, 'catégorie perso cachée avec ' + n); await seen(A, 'Toutes les catégories'); }
+    await btn(A, 'Sacha').click(); await seen(A, 'Cacher le cadeau'); await cat(A, 'Surprises').waitFor(); await btn(A, 'Tous').click(); await cat(A, 'Toutes').click();
     await A.getByText('Cacher le cadeau').click(); await settings(A); await seen(A, 'Vous (perso)'); if (shots) await A.screenshot({ path: shots + '/perso-fiche.png', fullPage: true }); await btn(A, 'Retour').click(); await btn(A, 'Retour').click();
     const absent = async () => { await B.waitForTimeout(600); assert.equal(await B.getByText('Cacher le cadeau').count(), 0, "la tâche perso n'apparaît pas chez l'autre"); assert.equal(await cat(B, 'Surprises').count(), 0); };
     await absent();

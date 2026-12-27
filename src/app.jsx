@@ -140,7 +140,9 @@ function App() {
   }
   if (screen === 'set') return <Settings {...ctx} />;
 
-  const activeCat = cat === 'all' || cat === '' || known(cat) ? cat : 'all';
+  // Les catégories perso n'ont rien à montrer pour l'autre personne ni pour les tâches non assignées.
+  const listed = (id) => who === 'all' || who === mySlot || !own(id);
+  const activeCat = cat === 'all' || cat === '' || (known(cat) && listed(cat)) ? cat : 'all';
   const mine = (t) => who === 'all' || (own(t.cat) ? who === mySlot : t.who === who || (t.who === 'b' && who !== 'n'));
   const seen = tasks.filter((t) => mine(t) && (activeCat === 'all' || known(t.cat) === activeCat));
   const todo = seen.filter((t) => !t.done);
@@ -155,11 +157,11 @@ function App() {
     go('form');
   };
   const count = (k) => tasks.filter((t) => !t.done && mine(t) && (k === 'all' || known(t.cat) === k)).length;
-  const cats = [{ id: 'all', name: 'Toutes', svg: ALL_ICON, color: 'encre' }, ...settings.cats.map((c) => {
+  const cats = [{ id: 'all', name: 'Toutes', svg: ALL_ICON, color: 'encre' }, ...settings.cats.filter((c) => listed(c.id)).map((c) => {
     const [color, , svg] = ICONS[iconOf(settings, c.id)];
     return { ...c, svg, color };
   })];
-  if (activeCat === '' || tasks.some((t) => !known(t.cat))) cats.splice(cats.filter((c) => !own(c.id)).length, 0, { id: '', name: NONE, svg: NONE_ICON, color: 'encre' });
+  if (activeCat === '' || tasks.some((t) => !known(t.cat) && listed(t.cat))) cats.splice(cats.filter((c) => !own(c.id)).length, 0, { id: '', name: NONE, svg: NONE_ICON, color: 'encre' });
   // Une initiale par personne, deux lettres si les prénoms commencent pareil.
   const initials = (k) => {
     const [a, b] = [k, k === 'f' ? 'a' : 'f'].map((x) => [...label(x)]);
