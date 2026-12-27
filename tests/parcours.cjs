@@ -83,6 +83,30 @@ const srv = http.createServer((q, r) => {
     assert.ok(await A.evaluate(() => { const r = document.querySelector('.toast').getBoundingClientRect(); return !!document.elementFromPoint(r.left + 12, r.top + r.height / 2).closest('.toast'); }), 'message entier, devant la colonne');
     await btn(A, 'Annuler').click(); await seen(B, 'Trier la cave');
   });
+  await step('sélection par appui long, suppression puis annulation', async () => {
+    const box = async (p, name) => { const r = await p.getByText(name, { exact: true }).first().boundingBox(); return { x: r.x + 15, y: r.y + 8 }; };
+    const cdp = await A.context().newCDPSession(A);
+    const hold = async (name, ms = 650, dy = 0) => {
+      const at = await box(A, name); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+      if (dy) for (let i = 1; i < 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x, y: at.y + dy * i / 5 }] });
+      await A.waitForTimeout(ms); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await A.waitForTimeout(150);
+    };
+    const chosen = (n) => A.locator('h1', { hasText: n + ' sélectionnée' }).waitFor();
+    const over = async () => { await btn(A, 'Paramètres').waitFor(); assert.equal(await A.locator('.picking').count(), 0); assert.equal(await A.evaluate(() => history.state?.screen || 'list'), 'list'); };
+    for (const n of ['Lot un', 'Lot deux', 'Lot trois']) { await add(A, n, "Aujourd'hui"); }
+    await hold('Lot un'); await chosen(1); await A.waitForTimeout(500); await chosen(1);
+    await A.goBack(); await over(); await seen(A, 'Lot un');
+    await hold('Lot un', 700, 60); await over(); await A.evaluate(() => scrollTo(0, 0));
+    await hold('Lot un'); await A.getByText('Lot un', { exact: true }).tap(); await over();
+    await hold('Lot un'); await A.getByText('Lot deux', { exact: true }).tap(); await A.getByRole('checkbox', { name: 'Lot trois' }).tap(); await chosen(3); if (shots) await A.screenshot({ path: shots + '/selection.png' });
+    await A.getByRole('checkbox', { name: 'Lot trois', checked: true }).tap(); await chosen(2);
+    const kept = await A.locator('.task').count() - 2;
+    await btn(A, 'Supprimer les tâches choisies').tap(); await over(); await gone(B, 'Lot un'); await gone(B, 'Lot deux'); await seen(B, 'Lot trois'); await seen(A, '2 tâches supprimées.'); assert.equal(await A.locator('.task').count(), kept);
+    await btn(A, 'Annuler').tap(); await seen(B, 'Lot un'); await seen(B, 'Lot deux');
+    await hold('Lot un'); await cat(A, 'Travaux').tap(); await over(); await cat(A, 'Planning').tap();
+    await hold('Lot un'); await A.getByText('Lot deux', { exact: true }).tap(); await A.getByText('Lot trois', { exact: true }).tap(); await btn(A, 'Supprimer les tâches choisies').tap(); await gone(B, 'Lot trois'); await over();
+    await A.getByText('Acheter du pain', { exact: false }).first().tap(); await btn(A, 'Retour').tap(); await over();
+  });
   await step('sous-tâches', async () => {
     const line = (p, t) => p.locator('.body b').filter({ hasText: t }); // le titre peut être suivi de « (1/2) »
     const field = (p) => p.getByLabel('Nouvelle sous-tâche');

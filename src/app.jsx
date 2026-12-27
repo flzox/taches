@@ -60,6 +60,8 @@ function App() {
   const [showDone, setShowDone] = useState(false);
   const [wide, setWide] = useState(false);
   const [toast, setToast] = useState(null);
+  const [picked, setPicked] = useState(null); // tâches choisies par appui long, null hors sélection
+  const press = useRef({});
   const now = useToday();
   const e = ends(now);
   const joining = useRef(false);
@@ -87,13 +89,18 @@ function App() {
     else if (user && allSettings && allTasks) saveCopy({ user: { uid: user.uid, email: user.email }, settings: allSettings, tasks: allTasks });
   }, [user, allSettings, allTasks, error]);
   useEffect(() => {
-    const back = () => setScreen(history.state?.screen || 'list');
+    const back = () => {
+      setScreen(history.state?.screen || 'list');
+      setPicked(null);
+      setTimeout(() => { history.scrollRestoration = 'auto'; }, 100);
+    };
     addEventListener('popstate', back);
     // Après une recharge, on repart de la liste.
     if (history.state?.screen) history.replaceState(null, '');
     return () => removeEventListener('popstate', back);
   }, []);
-  useEffect(() => { scrollTo(0, 0); setBusy(screen !== 'list'); }, [screen]);
+  useEffect(() => { scrollTo(0, 0); }, [screen]);
+  useEffect(() => { setBusy(screen !== 'list' || !!picked); }, [screen, !picked]);
   useEffect(() => {
     if (!toast) return undefined;
     const id = setTimeout(setToast, 6000, null);
@@ -160,6 +167,44 @@ function App() {
   if (showDone && done.length) groups.push({ key: 'done', label: 'Fait', items: done });
 
   const open = (t) => { setOpenId(t.id); go('task'); };
+  // Sélection de plusieurs tâches. Seules les tâches affichées comptent : on n'efface rien qu'on ne voit pas.
+  const chosen = picked && seen.filter((t) => picked.includes(t.id) && (!t.done || showDone));
+  const startPicking = (id) => {
+    clearTimeout(press.current.timer);
+    if (picked) return;
+    history.scrollRestoration = 'manual'; // la liste ne doit pas bouger quand on quitte la sélection
+    history.pushState({ screen: 'list' }, '');
+    setPicked([id]);
+    setToast(null);
+    setWide(false);
+  };
+  const stopPicking = () => { setPicked(null); history.back(); };
+  const togglePicked = (id) => {
+    const next = picked.includes(id) ? chosen.filter((t) => t.id !== id).map((t) => t.id) : [...picked, id];
+    if (next.length) setPicked(next); else stopPicking();
+  };
+  const removePicked = () => {
+    chosen.forEach((t) => run(store.removeTask(t.id)));
+    setToast({ text: chosen.length > 1 ? `${chosen.length} tâches supprimées.` : 'Tâche supprimée.', undo: () => chosen.forEach((t) => run(store.restoreTask(t))) });
+    stopPicking();
+  };
+  const pressing = (id) => ({
+    onPointerDown: (ev) => {
+      clearTimeout(press.current.timer);
+      press.current = { down: true, x: ev.clientX, y: ev.clientY };
+      if (!picked && ev.button === 0) press.current.timer = setTimeout(() => { press.current.held = true; navigator.vibrate?.(15); startPicking(id); }, 450);
+    },
+    onPointerMove: (ev) => { if (Math.hypot(ev.clientX - press.current.x, ev.clientY - press.current.y) > 10) clearTimeout(press.current.timer); },
+    onPointerUp: () => { clearTimeout(press.current.timer); press.current.down = false; },
+    onPointerCancel: () => { clearTimeout(press.current.timer); press.current.down = false; },
+    onContextMenu: (ev) => { ev.preventDefault(); if (!picked) { press.current.held = press.current.down; startPicking(id); } },
+    // Le relâchement de l'appui long ne doit ni ouvrir ni cocher la tâche ; pendant la sélection, toucher la tâche la choisit.
+    onClickCapture: (ev) => {
+      if (!press.current.held && !picked) return;
+      ev.stopPropagation();
+      if (press.current.held) press.current.held = false; else togglePicked(id);
+    },
+  });
   const add = () => {
     const last = settings.cats.filter((c) => !own(c.id)).pop()?.id || '';
     setDraft({ id: null, title: '', who: who === 'all' ? 'n' : who, cat: activeCat === 'all' ? last : activeCat, when: '', due: '', repeat: '' });
@@ -180,13 +225,16 @@ function App() {
   };
 
   return (
-    <div class="page">
-      <header class="top">
+    <div class={'page' + (picked ? ' picking' : '')}>
+      {picked ? <header class="top"><button type="button" class="icon" aria-label="Annuler la sélection" onClick={stopPicking}><Icon d="M6 6l12 12M18 6L6 18" /></button>
+        <h1 aria-live="polite">{chosen.length} sélectionnée{chosen.length > 1 && 's'}</h1>
+        <button type="button" class="icon" aria-label="Supprimer les tâches choisies" disabled={!chosen.length} onClick={removePicked}><Drawing svg={ICONS['trash-2'][2]} size={24} /></button></header>
+      : <header class="top">
         <div class="title"><div><h1>Tâches</h1>{offline && <p>Hors ligne</p>}</div>
           <div class={'people' + (who === 'all' ? '' : ' chosen')} role="group" aria-label="Personnes">{[mySlot, other, 'n'].map((k) => (
             <button type="button" key={k} aria-pressed={who === k} aria-label={whoName(k)} title={whoName(k)} onClick={() => pickWho(who === k ? 'all' : k)}>{face(k)}</button>))}</div>
           <button type="button" class="icon" aria-label="Paramètres" onClick={() => go('set')}><Icon d={GEAR}><circle cx="12" cy="12" r="3.2" /></Icon></button></div>
-      </header>
+      </header>}
       <div class="split">
         <div class="rail-place">
           <nav class={'rail' + (wide ? ' wide' : '')} aria-label="Catégories" onKeyDown={(ev) => { if (ev.key === 'Escape') setWide(false); }}>
@@ -194,7 +242,7 @@ function App() {
               <span class="pic"><Icon d={wide ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} size={22} /></span><span class="name">Catégories</span></button>
             {cats.map((c, i) => [i === 1 && <div key="cut" class="cut" />, own(c.id) && !own(cats[i - 1].id) && <div key="perso" class="apart">{wide && 'Perso'}</div>,
               <button type="button" key={c.id} class={c.color} aria-pressed={activeCat === c.id} aria-label={`${c.name} (${count(c.id)})${own(c.id) ? ', perso' : ''}`} title={c.name}
-                onClick={() => { setCat(c.id); saveFilters({ who, cat: c.id }); setWide(false); }}>
+                onClick={() => { if (picked) stopPicking(); setCat(c.id); saveFilters({ who, cat: c.id }); setWide(false); }}>
                 <span class="pic"><Drawing svg={c.svg} /></span><span class="name">{c.name}</span><span class="count">{count(c.id) || ''}</span></button>])}
           </nav>
         </div>
@@ -211,8 +259,8 @@ function App() {
               {!shut && g.items.map((t) => {
                 const meta = [t.due && (currentWhen(t, e) === 'date' || t.due < e.today) && shortDay(t.due, e), activeCat === 'all' && catName(t.cat)].filter(Boolean).join(' · ');
                 return (
-                  <div class={'task' + (t.done ? ' done' : '')} key={t.id}>
-                    <button type="button" class="tick" aria-label={(t.done ? 'Remettre à faire : ' : 'Marquer comme fait : ') + t.title}
+                  <div class={'task' + (t.done ? ' done' : '') + (picked?.includes(t.id) ? ' picked' : '')} key={t.id} {...pressing(t.id)}>
+                    <button type="button" class="tick" {...(picked ? { role: 'checkbox', 'aria-checked': picked.includes(t.id) } : { role: null, 'aria-checked': null })} aria-label={picked ? t.title : (t.done ? 'Remettre à faire : ' : 'Marquer comme fait : ') + t.title}
                       onClick={() => tick(t)}><span><Icon d={CHECK} size={14} w={3.2} /></span></button>
                     <button type="button" class="body" onClick={() => open(t)}><b>{t.title}{progress(t.subs) && <small> {progress(t.subs)}</small>}</b>
                       {(meta || t.repeat) && <span class={g.key === 'late' ? 'late' : ''}>{t.repeat && <i class="again" role="img" aria-label={nameIn(REPEAT, t.repeat)}><Drawing svg={REPEAT_ICON} size={13} /></i>}{meta}</span>}</button>
@@ -226,7 +274,7 @@ function App() {
             {showDone ? 'Masquer' : 'Voir'} les tâches faites ({done.length})</button>}
         </main>
       </div>
-      <button type="button" class="plus" aria-label="Ajouter une tâche" onClick={add}><Icon d="M12 5v14M5 12h14" size={26} w={2.4} /></button>
+      {!picked && <button type="button" class="plus" aria-label="Ajouter une tâche" onClick={add}><Icon d="M12 5v14M5 12h14" size={26} w={2.4} /></button>}
       {toast && <div class="toast" role="status"><span>{toast.text}</span>
         {toast.undo && <button type="button" onClick={() => { toast.undo(); setToast(null); }}>Annuler</button>}</div>}
     </div>
