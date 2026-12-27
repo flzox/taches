@@ -99,6 +99,17 @@ const srv = http.createServer((q, r) => {
     await btn(A, 'Supprimer').click(); await cat(B, 'Sans catégorie').click(); await seen(B, "Réparer l'étagère"); await cat(B, 'Toutes').click();
   });
   await step('prénom partagé', async () => { const i = A.getByLabel("Prénom de l'autre personne"); await i.fill('Camille'); await i.blur(); await btn(B, 'Camille').waitFor(); });
+  await step('thème sombre, gardé et sombre dès le premier instant', async () => {
+    const shot = (name, o) => shots && A.screenshot({ path: `${shots}/sombre-${name}.png`, ...o });
+    for (const t of ['Noir', 'Nuit']) {
+      await btn(A, t).click(); await btn(A, 'Icône de la nouvelle catégorie').click(); await btn(A, 'Supprimer Jardin').click(); await shot('reglages-' + t, { fullPage: true }); await btn(A, 'Garder').click(); await btn(A, 'Icône de la nouvelle catégorie').click();
+      await btn(A, 'Retour').click(); await shot('liste-' + t); await cat(A, 'Enfants').click(); await btn(A, 'Élargir les catégories').click(); await A.waitForTimeout(300); await shot('panneau-' + t); await cat(A, 'Toutes').click();
+      await A.getByText('Ranger la chambre').first().click(); await shot('fiche-' + t, { fullPage: true }); await btn(A, 'Retour').click(); await btn(A, 'Paramètres').click();
+    }
+    const js = /\/app-.*\.js/; await A.context().route(js, (r) => r.abort());
+    const p = await A.context().newPage(); await p.addInitScript(() => { Object.defineProperty(navigator, 'serviceWorker', { value: undefined }); });
+    await p.goto(url); assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), 'rgb(43, 36, 65)'); await p.close(); await A.context().unroute(js);
+  });
   await step('thème propre au téléphone, gardé', async () => {
     await btn(A, 'Vert sauge').click(); await A.reload(); await btn(A, 'Ajouter une tâche').waitFor();
     const h = (p) => p.evaluate(() => document.documentElement.style.getPropertyValue('--head')); assert.equal(await h(A), '#d6e6d9'); assert.equal(await h(B), '#fbebb8');

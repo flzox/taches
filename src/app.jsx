@@ -330,7 +330,7 @@ function Settings({ settings, tasks, mySlot, other, label, catName, known, run, 
           <NameField id="autre" text="Prénom de l'autre personne" value={settings.names[other]} onSave={(v) => run(store.setName(other, v))} /></section>
         <section><h2>Couleur</h2>
           <div class="themes">{THEMES.map((t) => (
-            <button type="button" key={t.id} aria-pressed={theme.id === t.id} style={{ background: t.head, color: t.ink, borderColor: theme.id === t.id ? t.ink : t.head }}
+            <button type="button" key={t.id} aria-pressed={theme.id === t.id} style={{ background: t.vars.head, color: t.vars.ink, borderColor: theme.id === t.id ? t.vars.ink : t.dark ? t.vars.fline : t.vars.head }}
               onClick={() => { saveTheme(t); setTheme(t); }}><span>{t.name}</span>{theme.id === t.id && <Icon d={CHECK} size={18} w={3.2} />}</button>))}</div>
           <p class="small">Ce choix ne change que ce téléphone.</p></section>
         <section><h2>Catégories</h2>

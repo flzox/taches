@@ -12,7 +12,7 @@ mkdirSync(out);
 cpSync('public', out, { recursive: true });
 cpSync('node_modules/@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2', `${out}/outfit.woff2`);
 const manifest = JSON.parse(readFileSync('public/manifest.webmanifest', 'utf8'));
-for (const t of THEMES) writeFileSync(`${out}/${manifestOf(t)}`, JSON.stringify({ ...manifest, theme_color: t.head }, null, 2));
+for (const t of THEMES) writeFileSync(`${out}/${manifestOf(t)}`, JSON.stringify({ ...manifest, theme_color: t.vars.head, background_color: t.vars.card }, null, 2));
 const res = await build({
   entryPoints: { app: 'src/app.jsx', style: 'src/style.css' }, outdir: out, entryNames: '[name]-[hash]', chunkNames: '[name]-[hash]', splitting: true, bundle: true, minify: true,
   format: 'esm', target: 'es2022', jsx: 'automatic', jsxImportSource: 'preact', external: ['./outfit.woff2'], metafile: true,
