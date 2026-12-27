@@ -6,6 +6,7 @@ import { THEMES, applyTheme, saveTheme, savedTheme } from './themes.js';
 import { toCsv } from './csv.js';
 import { clearCopy, saveCopy } from './copy.js';
 import { saveFilters, savedFilters } from './filters.js';
+import { ALL_ICON, ICONS, NONE_ICON, iconOf } from './icons.js';
 import { progress, sorted } from './subs.js';
 import { keepUpToDate, setBusy } from './update.js';
 
@@ -16,6 +17,11 @@ const Icon = ({ d, size = 24, w = 2, children }) => (
 );
 const GEAR = 'M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14.1 2.5H9.9l-.4 2.5a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4.2l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z';
 const CHECK = 'M5 12.5l4.500 4.500L19 7.500';
+
+const Drawing = ({ svg, size = 21 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"
+    stroke-linejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />
+);
 
 const Chip = ({ on, onClick, children }) => (
   <button type="button" class="chip" aria-pressed={on} onClick={onClick}>{children}</button>
@@ -47,6 +53,7 @@ function App() {
   const [who, setWho] = useState(() => savedFilters().who);
   const [cat, setCat] = useState(() => savedFilters().cat);
   const [showDone, setShowDone] = useState(false);
+  const [wide, setWide] = useState(false);
   const [toast, setToast] = useState(null);
   const now = useToday();
   const e = ends(now);
@@ -131,8 +138,18 @@ function App() {
     setDraft({ id: null, title: '', who: who === 'all' ? 'n' : who, cat: activeCat === 'all' ? last : activeCat, when: '', due: '' });
     go('form');
   };
-  const cats = [['all', 'Toutes'], ...settings.cats.map((c) => [c.id, c.name])];
-  if (activeCat === '' || tasks.some((t) => !known(t.cat))) cats.push(['', NONE]);
+  const count = (k) => tasks.filter((t) => !t.done && mine(t) && (k === 'all' || known(t.cat) === k)).length;
+  const cats = [{ id: 'all', name: 'Toutes', svg: ALL_ICON, color: 'encre' }, ...settings.cats.map((c) => {
+    const [color, , svg] = ICONS[iconOf(settings, c.id)];
+    return { ...c, svg, color };
+  })];
+  if (activeCat === '' || tasks.some((t) => !known(t.cat))) cats.push({ id: '', name: NONE, svg: NONE_ICON, color: 'encre' });
+  // Une initiale par personne, deux lettres si les prénoms commencent pareil.
+  const initials = (k) => {
+    const [a, b] = [k, k === 'f' ? 'a' : 'f'].map((x) => [...label(x)]);
+    const first = a[0].toUpperCase();
+    return first === b[0].toUpperCase() ? first + (a[1] || '') : first;
+  };
 
   return (
     <div class="page">
@@ -143,23 +160,40 @@ function App() {
           <button type="button" key={k} aria-pressed={who === k} onClick={() => { setWho(k); saveFilters({ who: k, cat }); }}>
             {k === 'all' ? 'Tous' : k === 'n' ? 'Non assignées' : label(k)}</button>))}</div>
       </header>
-      <div class="cats">{cats.map(([k, l]) => <Chip key={k} on={activeCat === k} onClick={() => { setCat(k); saveFilters({ who, cat: k }); }}>{l}</Chip>)}</div>
-      <main class="list">
-        {groups.map((g) => (
-          <section key={g.key}><h2 class={g.key === 'late' ? 'late' : ''}>{g.label}</h2>
-            {g.items.map((t) => (
-              <div class={'task' + (t.done ? ' done' : '')} key={t.id}>
-                <button type="button" class="tick" aria-label={(t.done ? 'Remettre à faire : ' : 'Marquer comme fait : ') + t.title}
-                  onClick={() => run(store.setDone(t.id, !t.done))}><span><Icon d={CHECK} size={16} w={3.2} /></span></button>
-                <button type="button" class="body" onClick={() => open(t)}><b>{t.title}{progress(t.subs) && <small> {progress(t.subs)}</small>}</b>
-                  <span>{t.due && (currentWhen(t, e) === 'date' || t.due < e.today) ? shortDay(t.due, e) + ' · ' : ''}{catName(t.cat)}</span></button>
-                <span class={'who ' + t.who}>{label(t.who)}</span>
-              </div>))}
-          </section>))}
-        {!todo.length && <p>{tasks.length ? 'Rien à faire ici.' : 'Aucune tâche pour le moment. Touchez + pour ajouter la première.'}</p>}
-        {done.length > 0 && <button type="button" class="link" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
-          {showDone ? 'Masquer' : 'Voir'} les tâches faites ({done.length})</button>}
-      </main>
+      <div class="split">
+        <div class="rail-place">
+          <nav class={'rail' + (wide ? ' wide' : '')} aria-label="Catégories" onKeyDown={(ev) => { if (ev.key === 'Escape') setWide(false); }}>
+            <button type="button" class="fold" aria-expanded={wide} aria-label={wide ? 'Réduire les catégories' : 'Élargir les catégories'} onClick={() => setWide(!wide)}>
+              <span class="pic"><Icon d={wide ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} size={22} /></span><span class="name">Catégories</span></button>
+            {cats.map((c) => (
+              <button type="button" key={c.id} class={c.color} aria-pressed={activeCat === c.id} aria-label={`${c.name} (${count(c.id)})`} title={c.name}
+                onClick={() => { setCat(c.id); saveFilters({ who, cat: c.id }); setWide(false); }}>
+                <span class="pic"><Drawing svg={c.svg} /></span><span class="name">{c.name}</span><span class="count">{count(c.id) || ''}</span></button>))}
+          </nav>
+        </div>
+        {wide && <div class="veil" onClick={() => setWide(false)} />}
+        <main class="list">
+          <h2>{activeCat === 'all' ? 'Toutes les catégories' : catName(activeCat)}</h2>
+          {groups.map((g) => (
+            <section key={g.key}><h3 class={g.key === 'late' ? 'late' : ''}>{g.label} <span>{g.items.length}</span></h3>
+              {g.items.map((t) => {
+                const meta = [t.due && (currentWhen(t, e) === 'date' || t.due < e.today) && shortDay(t.due, e), activeCat === 'all' && catName(t.cat)].filter(Boolean).join(' · ');
+                return (
+                  <div class={'task' + (t.done ? ' done' : '')} key={t.id}>
+                    <button type="button" class="tick" aria-label={(t.done ? 'Remettre à faire : ' : 'Marquer comme fait : ') + t.title}
+                      onClick={() => run(store.setDone(t.id, !t.done))}><span><Icon d={CHECK} size={14} w={3.2} /></span></button>
+                    <button type="button" class="body" onClick={() => open(t)}><b>{t.title}{progress(t.subs) && <small> {progress(t.subs)}</small>}</b>
+                      {meta && <span class={g.key === 'late' ? 'late' : ''}>{meta}</span>}</button>
+                    <span class="who" role="img" aria-label={label(t.who)}>{(t.who === 'b' ? [mySlot, other] : [t.who]).map((k) => (
+                      <i key={k} class={k}>{k !== 'n' && initials(k)}</i>))}</span>
+                  </div>);
+              })}
+            </section>))}
+          {!todo.length && <p>{tasks.length ? 'Rien à faire ici.' : 'Aucune tâche pour le moment. Touchez + pour ajouter la première.'}</p>}
+          {done.length > 0 && <button type="button" class="link" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
+            {showDone ? 'Masquer' : 'Voir'} les tâches faites ({done.length})</button>}
+        </main>
+      </div>
       <button type="button" class="plus" aria-label="Ajouter une tâche" onClick={add}><Icon d="M12 5v14M5 12h14" size={26} w={2.4} /></button>
       {toast && <div class="toast" role="status"><span>{toast.text}</span>
         {toast.undo && <button type="button" onClick={() => { toast.undo(); setToast(null); }}>Annuler</button>}</div>}
@@ -249,10 +283,17 @@ function NameField({ id, text, value, onSave }) {
       onChange={() => { if (v !== null && v.trim() && v.trim() !== value) onSave(v); setV(null); }} /></div>);
 }
 
+const IconGrid = ({ value, pick }) => (
+  <div class="icons" role="group" aria-label="Icône">{Object.entries(ICONS).map(([k, [color, text, svg]]) => (
+    <button type="button" key={k} class={color} aria-pressed={value === k} aria-label={text} onClick={() => pick(k)}><Drawing svg={svg} size={23} /></button>))}</div>
+);
+
 function Settings({ settings, tasks, mySlot, other, label, catName, known, run, user }) {
   const [theme, setTheme] = useState(savedTheme);
   const [asking, setAsking] = useState('');
   const [name, setName] = useState('');
+  const [newIcon, setNewIcon] = useState('list');
+  const [picking, setPicking] = useState(null); // catégorie dont on choisit l'icône, '' pour la nouvelle
   const [problem, setProblem] = useState('');
   const [leaving, setLeaving] = useState('');
   const addCat = (ev) => {
@@ -260,9 +301,15 @@ function Settings({ settings, tasks, mySlot, other, label, catName, known, run, 
     const n = name.trim();
     if (!n) return;
     if (['Toutes', NONE, ...settings.cats.map((c) => c.name)].some((c) => c.toLowerCase() === n.toLowerCase())) { setProblem('Cette catégorie existe déjà.'); return; }
-    run(store.addCat(n));
+    run(store.addCat(n, newIcon));
     setName('');
+    setNewIcon('list');
+    setPicking(null);
   };
+  const IconButton = ({ name: k, id, text }) => (
+    <button type="button" class={'pick ' + ICONS[k][0]} aria-label={text} aria-expanded={picking === id} onClick={() => setPicking(picking === id ? null : id)}>
+      <Drawing svg={ICONS[k][2]} size={23} /></button>
+  );
   const exportAll = () => {
     const csv = toCsv(tasks.map((t) => [t.title, label(t.who), catName(t.cat), t.due, t.done ? 'oui' : 'non',
       sorted(t.subs).map(([, s]) => s.title + (s.done ? ' (fait)' : '')).join(', ')]));
@@ -284,19 +331,21 @@ function Settings({ settings, tasks, mySlot, other, label, catName, known, run, 
         <section><h2>Couleur</h2>
           <div class="themes">{THEMES.map((t) => (
             <button type="button" key={t.id} aria-pressed={theme.id === t.id} style={{ background: t.head, color: t.ink, borderColor: theme.id === t.id ? t.ink : t.head }}
-              onClick={() => { saveTheme(t); setTheme(t); }}><span>{t.name}</span>{theme.id === t.id && <Icon d={CHECK} size={18} w={3.200} />}</button>))}</div>
+              onClick={() => { saveTheme(t); setTheme(t); }}><span>{t.name}</span>{theme.id === t.id && <Icon d={CHECK} size={18} w={3.2} />}</button>))}</div>
           <p class="small">Ce choix ne change que ce téléphone.</p></section>
         <section><h2>Catégories</h2>
           <div>{settings.cats.map((c) => {
             const n = tasks.filter((t) => known(t.cat) === c.id).length;
-            return (<div class="cat" key={c.id}><div class="row"><div><b>{c.name}</b><span class="small">{n ? `${n} tâche${n > 1 ? 's' : ''}` : 'Aucune tâche'}</span></div>
+            return (<div class="cat" key={c.id}><div class="row">{IconButton({ name: iconOf(settings, c.id), id: c.id, text: `Changer l'icône de ${c.name}` })}<div><b>{c.name}</b><span class="small">{n ? `${n} tâche${n > 1 ? 's' : ''}` : 'Aucune tâche'}</span></div>
               {asking !== c.id && <button type="button" class="danger" aria-label={'Supprimer ' + c.name} onClick={() => setAsking(c.id)}>Supprimer</button>}</div>
+              {picking === c.id && <IconGrid value={iconOf(settings, c.id)} pick={(k) => { run(store.setCatIcon(c.id, k)); setPicking(null); }} />}
               {asking === c.id && <div class="ask"><p>Supprimer « {c.name} » ? {n > 1 ? `Ses ${n} tâches seront gardées dans « ${NONE} ».` : n ? `Sa tâche sera gardée dans « ${NONE} ».` : "Aucune tâche ne l'utilise."}</p>
                 <div><button type="button" onClick={() => setAsking('')}>Garder</button>
                   <button type="button" class="yes" onClick={() => { run(store.removeCat(c)); setAsking(''); }}>Supprimer</button></div></div>}</div>);
           })}</div>
-          <form class="new" onSubmit={addCat}><input aria-label="Nouvelle catégorie" placeholder="Nouvelle catégorie" maxLength={24} autocomplete="off" value={name}
+          <form class="new" onSubmit={addCat}>{IconButton({ name: newIcon, id: '', text: 'Icône de la nouvelle catégorie' })}<input aria-label="Nouvelle catégorie" placeholder="Nouvelle catégorie" maxLength={24} autocomplete="off" value={name}
             onInput={(ev) => { setName(ev.currentTarget.value); setProblem(''); }} /><button type="submit" class="primary">Créer</button></form>
+          {picking === '' && <IconGrid value={newIcon} pick={(k) => { setNewIcon(k); setPicking(null); }} />}
           {problem && <p class="error" role="alert">{problem}</p>}</section>
         <section><h2>Copie de secours</h2><button type="button" class="outline" onClick={exportAll}>Exporter les tâches</button>
           <p class="small">Enregistre sur ce téléphone un fichier à ouvrir avec Google Sheets.</p></section>

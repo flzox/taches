@@ -111,6 +111,11 @@ export const setSubDone = (taskId, id, done) => updateDoc(doc(tasksRef, taskId),
 export const removeSub = (taskId, id) => updateDoc(doc(tasksRef, taskId), { ['subs.' + id]: deleteField(), updatedAt: serverTimestamp() });
 
 export const setName = (slot, name) => updateDoc(settingsRef, { ['names.' + slot]: name.trim() });
-export const addCat = (name) => updateDoc(settingsRef, { cats: arrayUnion({ id: doc(tasksRef).id, name }) });
+// Les icônes sont à part de « cats », pour ne pas toucher aux catégories déjà enregistrées.
+export function addCat(name, icon) {
+  const { id } = doc(tasksRef);
+  return updateDoc(settingsRef, { cats: arrayUnion({ id, name }), ['icons.' + id]: icon });
+}
+export const setCatIcon = (id, icon) => updateDoc(settingsRef, { ['icons.' + id]: icon });
 // Les tâches ne sont pas modifiées : une catégorie inconnue s'affiche « Sans catégorie ».
-export const removeCat = (cat) => updateDoc(settingsRef, { cats: arrayRemove(cat) });
+export const removeCat = (cat) => updateDoc(settingsRef, { cats: arrayRemove(cat), ['icons.' + cat.id]: deleteField() });

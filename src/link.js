@@ -28,6 +28,6 @@ export function watch(callbacks) {
 }
 // Appelé directement : le navigateur n'ouvre la fenêtre Google que dans la foulée du toucher.
 export const signIn = () => store.signIn();
-export const [leave, join, saveTask, setDone, removeTask, restoreTask, setSub, setSubDone, removeSub, setName, addCat, removeCat] = [
-  'leave', 'join', 'saveTask', 'setDone', 'removeTask', 'restoreTask', 'setSub', 'setSubDone', 'removeSub', 'setName', 'addCat', 'removeCat',
+export const [leave, join, saveTask, setDone, removeTask, restoreTask, setSub, setSubDone, removeSub, setName, addCat, setCatIcon, removeCat] = [
+  'leave', 'join', 'saveTask', 'setDone', 'removeTask', 'restoreTask', 'setSub', 'setSubDone', 'removeSub', 'setName', 'addCat', 'setCatIcon', 'removeCat',
 ].map(later);

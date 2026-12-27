@@ -24,6 +24,7 @@ const srv = http.createServer((q, r) => {
   };
   const step = async (n, f) => { await f(); console.log('ok', n); };
   const btn = (p, name, exact = true) => p.getByRole('button', { name, exact });
+  const cat = (p, name) => p.getByRole('navigation').getByRole('button', { name: new RegExp(`^${name} \\(`) });
   const seen = (p, t) => p.getByText(t, { exact: true }).first().waitFor();
   const gone = (p, t) => p.getByText(t, { exact: true }).first().waitFor({ state: 'detached' });
   const add = async (p, title, ...chips) => { await btn(p, 'Ajouter une tâche').click(); await p.getByLabel('Tâche', { exact: true }).fill(title); for (const c of chips) await btn(p, c).click(); await btn(p, 'Enregistrer').click(); await seen(p, title); };
@@ -41,9 +42,16 @@ const srv = http.createServer((q, r) => {
   await step('filtres', async () => {
     await btn(A, 'Alex').click(); await gone(A, 'Acheter du pain'); await seen(A, 'Ranger la chambre');
     await btn(A, 'Non assignées').click(); await gone(A, 'Ranger la chambre'); await seen(A, "Réparer l'étagère");
-    await btn(A, 'Tous').click(); await btn(A, 'Enfants').click(); await gone(A, 'Acheter du pain'); await btn(A, 'Toutes').click();
+    await btn(A, 'Tous').click(); await cat(A, 'Enfants').click(); await gone(A, 'Acheter du pain'); await cat(A, 'Toutes').click();
   });
   if (shots) { await A.screenshot({ path: shots + '/liste.png' }); await B.screenshot({ path: shots + '/liste-360.png' }); }
+  await step('panneau élargi', async () => {
+    await btn(B, 'Élargir les catégories').click(); await B.waitForTimeout(300); if (shots) await B.screenshot({ path: shots + '/panneau.png' });
+    await cat(B, 'Travaux').click(); await btn(B, 'Élargir les catégories').waitFor(); await seen(B, "Réparer l'étagère"); await gone(B, 'Acheter du pain');
+    await btn(B, 'Élargir les catégories').click(); await B.locator('.veil').click({ position: { x: 340, y: 200 } }); await btn(B, 'Élargir les catégories').waitFor();
+    await cat(B, 'Toutes').click(); await seen(B, 'Acheter du pain');
+    for (const p of [A, B]) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rien ne dépasse');
+  });
   await step('modifier', async () => { await A.getByText('Acheter du pain', { exact: true }).click(); if (shots) await A.screenshot({ path: shots + '/fiche.png', fullPage: true }); await A.getByLabel('Tâche', { exact: true }).fill('Acheter du pain et du lait'); await A.keyboard.press('Enter'); await seen(B, 'Acheter du pain et du lait'); });
   await step('fait / remettre', async () => {
     await btn(B, 'Marquer comme fait : Acheter du pain et du lait').click(); await gone(A, 'Acheter du pain et du lait');
@@ -80,11 +88,15 @@ const srv = http.createServer((q, r) => {
   });
   await step('bouton retour du téléphone', async () => { await A.getByText('Trier la cave', { exact: true }).click(); await A.goBack(); await btn(A, 'Ajouter une tâche').waitFor(); assert.equal(A.url(), url); });
   await step('catégories partagées, suppression sans perte', async () => {
-    await btn(A, 'Paramètres').click(); const n = A.getByLabel('Nouvelle catégorie');
+    await btn(A, 'Paramètres').click(); const n = A.getByRole('textbox', { name: 'Nouvelle catégorie' });
     await n.fill('travaux'); await btn(A, 'Créer').click(); await seen(A, 'Cette catégorie existe déjà.');
-    await n.fill('Jardin'); await btn(A, 'Créer').click(); await btn(B, 'Jardin').waitFor();
+    const icon = (p, name) => cat(p, name).locator('.pic svg').innerHTML();
+    await btn(A, 'Icône de la nouvelle catégorie').click(); if (shots) await A.screenshot({ path: shots + '/icones.png', fullPage: true });
+    await btn(A, 'Fleur').click(); await n.fill('Jardin'); await btn(A, 'Créer').click(); await cat(B, 'Jardin').waitFor();
+    const first = await icon(B, 'Jardin'); await btn(A, "Changer l'icône de Jardin").click(); await btn(A, 'Sapin').click();
+    for (let i = 0; await icon(B, 'Jardin') === first; i++) { assert.ok(i < 40, "l'icône change chez l'autre"); await B.waitForTimeout(100); }
     await btn(A, 'Supprimer Travaux').click(); if (shots) await A.screenshot({ path: shots + '/reglages.png', fullPage: true });
-    await btn(A, 'Supprimer').click(); await btn(B, 'Sans catégorie').click(); await seen(B, "Réparer l'étagère"); await btn(B, 'Toutes').click();
+    await btn(A, 'Supprimer').click(); await cat(B, 'Sans catégorie').click(); await seen(B, "Réparer l'étagère"); await cat(B, 'Toutes').click();
   });
   await step('prénom partagé', async () => { const i = A.getByLabel("Prénom de l'autre personne"); await i.fill('Camille'); await i.blur(); await btn(B, 'Camille').waitFor(); });
   await step('thème propre au téléphone, gardé', async () => {
@@ -94,9 +106,9 @@ const srv = http.createServer((q, r) => {
   });
   await step('dernier filtre gardé, propre au téléphone', async () => {
     const on = (p, name) => p.locator(`button[aria-pressed=true]`, { hasText: name }).waitFor();
-    await btn(A, 'Camille').click(); await btn(A, 'Enfants').click(); await A.reload(); await on(A, 'Camille'); await on(A, 'Enfants'); await on(B, 'Tous');
+    await btn(A, 'Camille').click(); await cat(A, 'Enfants').click(); await A.reload(); await on(A, 'Camille'); await on(A, 'Enfants'); await on(B, 'Tous');
     // Une catégorie supprimée entre-temps ne doit pas cacher les tâches.
-    await btn(A, 'Tous').click(); await btn(A, 'Jardin').click(); await btn(B, 'Paramètres').click(); await btn(B, 'Supprimer Jardin').click(); await btn(B, 'Supprimer').click(); await btn(B, 'Retour').click();
+    await btn(A, 'Tous').click(); await cat(A, 'Jardin').click(); await btn(B, 'Paramètres').click(); await btn(B, 'Supprimer Jardin').click(); await btn(B, 'Supprimer').click(); await btn(B, 'Retour').click();
     await on(A, 'Toutes'); await A.reload(); await on(A, 'Toutes'); await seen(A, 'Trier la cave');
   });
   await step('export', async () => { await btn(A, 'Paramètres').click(); const [d] = await Promise.all([A.waitForEvent('download'), btn(A, 'Exporter les tâches').click()]); const t = fs.readFileSync(await d.path(), 'utf8'); assert.equal(t.split('\r\n').length, 5); assert.match(t, /"Réparer l'étagère";"Non assignée";"Sans catégorie"/); await btn(A, 'Retour').click(); });

@@ -9,6 +9,9 @@ Liste de tâches partagée entre deux personnes. Site statique (Preact), donnée
 
 Une tâche peut porter `subs`, `{ id: { title, done, order } }` ; les plus anciennes ne l'ont pas.
 
+L'icône d'une catégorie est dans `foyer/reglages`, `icons: { idCatégorie: nom }`, avec une icône par défaut quand elle manque. Les dessins
+(`src/icons.js`) viennent de [Lucide](https://lucide.dev), licence ISC.
+
 L'écran (`app.jsx`) ne parle à Firebase qu'à travers `link.js`, qui charge `store.js` après le premier affichage. Ne pas importer
 Firebase ailleurs : l'ouverture redeviendrait lente.
 
