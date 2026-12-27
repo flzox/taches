@@ -2,7 +2,7 @@
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert/strict');
 const root = path.join(__dirname, '../essai'), shots = process.argv[2];
-const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 let extra = '';
 const srv = http.createServer((q, r) => {
   let f = q.url.split('?')[0].replace('/taches/', '/'); if (f === '/') f = '/index.html';
@@ -49,7 +49,7 @@ const srv = http.createServer((q, r) => {
   });
   await step('périodes à replier, gardées par téléphone', async () => {
     await btn(A, 'Ajouter une tâche').click(); await A.getByLabel('Tâche', { exact: true }).fill('Sans date'); await btn(A, 'Enregistrer').click();
-    await period(A, 'Sans échéance 1').waitFor(); await gone(A, 'Sans date'); await period(B, 'Sans échéance 1').waitFor();
+    await btn(A, 'Planning (4)').waitFor(); await cat(A, 'Vie quotidienne').and(btn(A, 'Vie quotidienne (3)')).waitFor(); await period(A, 'Sans échéance 1').waitFor(); await gone(A, 'Sans date'); await period(B, 'Sans échéance 1').waitFor();
     await cat(A, 'Travaux').click(); await seen(A, "Réparer l'étagère"); assert.equal(await period(A, '').count(), 0, 'rien à replier dans une catégorie'); await cat(A, 'Planning').click();
     if (shots) await A.screenshot({ path: shots + '/planning.png' });
     await period(A, 'Sans échéance').click(); await seen(A, 'Sans date'); await period(A, "Aujourd'hui").click(); await gone(A, 'Acheter du pain'); await seen(B, 'Acheter du pain');
@@ -151,6 +151,13 @@ const srv = http.createServer((q, r) => {
     for (const p of [A, B]) assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'rien ne dépasse');
   });
   await step('prénom partagé', async () => { const i = A.getByLabel("Prénom de l'autre personne"); await i.fill('Camille'); await i.blur(); await btn(B, 'Camille').waitFor(); });
+  await step('avatars partagés, initiale au choix', async () => {
+    const drawn = (p, name, id) => p.waitForFunction(([n, i]) => { const m = document.querySelector(`.people [aria-label="${n}"] img`); return i ? m?.src.endsWith(`avatar-${i}.svg`) && m.naturalWidth > 0 : !m; }, [name, id]);
+    await btn(A, "Changer l'avatar de Sacha").click(); if (shots) await A.screenshot({ path: shots + '/avatars.png' }); await btn(A, 'Renard').click(); await drawn(B, 'Sacha', 'fox');
+    await btn(A, "Changer l'avatar de Camille").click(); await btn(A, 'Koala').click(); await drawn(B, 'Camille', 'koala');
+    if (shots) { await B.screenshot({ path: shots + '/avatars-liste.png' }); }
+    await btn(A, "Changer l'avatar de Camille").click(); await btn(A, "Garder l'initiale").click(); await drawn(B, 'Camille', ''); await B.locator('.people .f, .people .a').filter({ hasText: 'C' }).waitFor();
+  });
   await step('thème sombre, gardé et sombre dès le premier instant', async () => {
     const shot = (name, o) => shots && A.screenshot({ path: `${shots}/sombre-${name}.png`, ...o });
     for (const t of ['Noir', 'Nuit']) {

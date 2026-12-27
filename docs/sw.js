@@ -1,6 +1,6 @@
 // Garde l'appli sur le téléphone pour qu'elle s'ouvre vite, même sans réseau.
-const FILES = ["./","app-FHKV2H5T.js","chunk-65UREL3K.js","icone-192.png","icone-512.png","manifest-brume.webmanifest","manifest-lavande.webmanifest","manifest-noir.webmanifest","manifest-nuit.webmanifest","manifest-peche.webmanifest","manifest-perle.webmanifest","manifest-sauge.webmanifest","manifest.webmanifest","outfit.woff2","store-GBW3L2HL.js","style-ZGT4GDJ6.css"];
-const CACHE = 'maison-' + "eb4709d1b60c";
+const FILES = ["./","app-6LJJN7V2.js","avatar-bear.svg","avatar-cat.svg","avatar-chick.svg","avatar-dog.svg","avatar-fox.svg","avatar-frog.svg","avatar-hedgehog.svg","avatar-koala.svg","avatar-lion.svg","avatar-monkey.svg","avatar-mouse.svg","avatar-octopus.svg","avatar-owl.svg","avatar-panda.svg","avatar-penguin.svg","avatar-rabbit.svg","avatar-raccoon.svg","avatar-tiger.svg","avatar-unicorn.svg","avatar-wolf.svg","avatars-licence.txt","chunk-6VBRWFHY.js","icone-192.png","icone-512.png","manifest-brume.webmanifest","manifest-lavande.webmanifest","manifest-noir.webmanifest","manifest-nuit.webmanifest","manifest-peche.webmanifest","manifest-perle.webmanifest","manifest-sauge.webmanifest","manifest.webmanifest","outfit.woff2","store-RQ3OAWBO.js","style-OL27L4YG.css"];
+const CACHE = 'maison-' + "372de659d705";
 self.addEventListener('install', (ev) => ev.waitUntil(
   caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (ev) => ev.waitUntil(

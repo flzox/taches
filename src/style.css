@@ -17,7 +17,7 @@ b { font-weight: 500; }
 .title p { position: absolute; top: 100%; margin-top: -4px; font-size: 12.5px; line-height: 16px; white-space: nowrap; }
 .people { flex: none; display: flex; margin-right: 4px; }
 .people button { width: 44px; height: 48px; padding: 0; display: grid; place-items: center; }
-.people i { width: 30px; height: 30px; font-size: 13px; transition: opacity .15s; }
+.people i { width: 36px; height: 36px; font-size: 14px; transition: opacity .15s; }
 .chosen i { opacity: .45; }
 .people [aria-pressed=true] i { opacity: 1; box-shadow: 0 0 0 2px var(--head), 0 0 0 4px var(--ink); }
 .chip[aria-pressed=true] { background: var(--acc); color: var(--on); }
@@ -68,10 +68,11 @@ b { font-weight: 500; }
 .body small { font-size: inherit; white-space: nowrap; }
 .body span { margin-top: 1px; font-size: 13px; color: var(--mute); }
 .small { font-size: 14px; color: var(--mute); }
-.who { flex: none; min-width: 26px; margin-left: 8px; display: flex; justify-content: flex-end; }
-.who i, .people i { border-radius: 50%; font-style: normal; font-weight: 600; display: grid; place-items: center; }
-.who i { width: 26px; height: 26px; font-size: 12px; }
-.who i + i { margin-left: -7px; box-shadow: 0 0 0 2px var(--card); }
+.who { flex: none; min-width: 30px; margin-left: 8px; display: flex; justify-content: flex-end; }
+.who i, .people i, .pose i { border-radius: 50%; font-style: normal; font-weight: 600; display: grid; place-items: center; }
+.who i { width: 30px; height: 30px; font-size: 13px; }
+:is(.who, .people, .pose) img { display: block; width: 78%; height: 78%; }
+.who i + i { margin-left: -4px; box-shadow: 0 0 0 2px var(--card); }
 i.f { background: var(--fb); color: var(--ft); } i.a { background: var(--ab); color: var(--at); } i.n { border: 1.5px dashed var(--fline); }
 .sub { border-bottom: 1px solid var(--line); }
 .sub .icon { color: var(--mute); margin-right: -12px; }
@@ -147,6 +148,13 @@ input::placeholder { color: var(--mute); opacity: 1; }
 .ask div { margin-top: 12px; display: flex; gap: 8px; }
 .ask button { flex: 1; min-height: 48px; border: 1px solid; border-radius: 12px; font-weight: 600; }
 .ask .yes { border-color: var(--danger); background: var(--danger); color: var(--on); }
+.person { display: flex; align-items: flex-end; gap: 12px; }
+.person > div { flex: 1; min-width: 0; }
+.pose { flex: none; width: 52px; height: 52px; padding: 0; }
+.pose i { width: 52px; height: 52px; font-size: 19px; }
+.pose[aria-expanded=true] i { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
+.poses { padding: 12px 0 4px; } .poses button { color: var(--ink); font-size: 17px; font-weight: 600; }
+.poses img { width: 34px; height: 34px; }
 .new { display: flex; gap: 8px; } .new .primary { min-height: 52px; border-radius: 12px; }
 .new .outline { flex: none; padding: 0 14px; }
 .outline { min-height: 52px; padding: 0 20px; border: 1.5px solid; border-radius: 12px; font-weight: 600; }

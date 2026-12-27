@@ -115,6 +115,7 @@ export const setSubDone = (taskId, id, done) => updateDoc(doc(tasksRef, taskId),
 export const removeSub = (taskId, id) => updateDoc(doc(tasksRef, taskId), { ['subs.' + id]: deleteField(), updatedAt: serverTimestamp() });
 
 export const setName = (slot, name) => updateDoc(settingsRef, { ['names.' + slot]: name.trim() });
+export const setAvatar = (slot, avatar) => updateDoc(settingsRef, { ['avatars.' + slot]: avatar });
 // Les icônes sont à part de « cats », pour ne pas toucher aux catégories déjà enregistrées.
 // « owners » donne la place (f ou a) de la personne à qui une catégorie perso appartient. C'est un tri à l'affichage, pas une protection.
 export function addCat(name, icon, owner) {

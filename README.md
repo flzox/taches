@@ -14,6 +14,9 @@ Une tâche qui se répète porte `repeat` (`j1`, `s1`, `s2`, `m1`, `a1`) et `rep
 L'icône d'une catégorie est dans `foyer/reglages`, `icons: { idCatégorie: nom }`, avec une icône par défaut quand elle manque. Les dessins
 (`src/icons.js`) viennent de [Lucide](https://lucide.dev), licence ISC.
 
+L'avatar d'une personne est dans `foyer/reglages`, `avatars: { f: nom, a: nom }`. Absent ou vide, son initiale s'affiche. Les dessins
+(`public/avatar-*.svg`) viennent de [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), licence MIT.
+
 Une catégorie perso est notée dans `foyer/reglages`, `owners: { idCatégorie: 'f' ou 'a' }`. L'appli la masque à l'autre personne, mais les règles
 d'accès ne la protègent pas. L'entrée reste après la suppression de la catégorie, pour que ses tâches ne passent pas chez l'autre.
 

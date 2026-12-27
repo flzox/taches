@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import * as store from './link.js';
 import { REPEAT, WHEN, currentWhen, ends, fullDay, group, iso, nextDue, shortDay } from './dates.js';
 import { THEMES, applyTheme, saveTheme, savedTheme } from './themes.js';
+import AVATARS, { avatarOf, avatarUrl } from './avatars.js';
 import { toCsv } from './csv.js';
 import { clearCopy, saveCopy } from './copy.js';
 import { saveFilters, saveFolded, savedFilters, savedFolded } from './filters.js';
@@ -133,7 +134,14 @@ function App() {
     setToast({ text: `Fait. Prochaine fois : ${shortDay(due, e).toLowerCase()}`, undo: () => run(store.reschedule(t.id, t, Object.fromEntries(subs.map(([k, s]) => [k, s.done])))) });
   };
   const edit = (t) => { setDraft({ ...t, cat: known(t.cat) || (own(t.cat) ? t.cat : ''), when: currentWhen(t, e) }); go('form'); };
-  const ctx = { settings, tasks, e, mySlot, other, label, catName, known, own, run, tick, edit, setToast, user };
+  // Une initiale par personne, deux lettres si les prénoms commencent pareil.
+  const initials = (k) => {
+    const [a, b] = [k, k === 'f' ? 'a' : 'f'].map((x) => [...label(x)]);
+    const first = a[0].toUpperCase();
+    return first === b[0].toUpperCase() ? first + (a[1] || '') : first;
+  };
+  const face = (k) => <i key={k} class={k}>{k !== 'n' && (avatarOf(settings, k) ? <img src={avatarUrl(avatarOf(settings, k))} alt="" /> : initials(k))}</i>;
+  const ctx = { settings, tasks, e, mySlot, other, label, catName, known, own, run, tick, edit, setToast, user, initials, face };
 
   if (screen === 'task') return <Task key={openId} {...ctx} task={tasks.find((t) => t.id === openId)} />;
   if (screen === 'form' && draft) {
@@ -157,18 +165,13 @@ function App() {
     setDraft({ id: null, title: '', who: who === 'all' ? 'n' : who, cat: activeCat === 'all' ? last : activeCat, when: '', due: '', repeat: '' });
     go('form');
   };
-  const count = (k) => tasks.filter((t) => !t.done && mine(t) && (k === 'all' || known(t.cat) === k)).length;
+  // Le chiffre de « Planning » ne compte que les tâches qui ont une échéance.
+  const count = (k) => tasks.filter((t) => !t.done && mine(t) && (k === 'all' ? t.due : known(t.cat) === k)).length;
   const cats = [{ id: 'all', name: 'Planning', svg: PLANNING_ICON, color: 'encre' }, ...settings.cats.filter((c) => listed(c.id)).map((c) => {
     const [color, , svg] = ICONS[iconOf(settings, c.id)];
     return { ...c, svg, color };
   })];
   if (activeCat === '' || tasks.some((t) => !known(t.cat) && listed(t.cat))) cats.splice(cats.filter((c) => !own(c.id)).length, 0, { id: '', name: NONE, svg: NONE_ICON, color: 'encre' });
-  // Une initiale par personne, deux lettres si les prénoms commencent pareil.
-  const initials = (k) => {
-    const [a, b] = [k, k === 'f' ? 'a' : 'f'].map((x) => [...label(x)]);
-    const first = a[0].toUpperCase();
-    return first === b[0].toUpperCase() ? first + (a[1] || '') : first;
-  };
   const whoName = (k) => (k === 'n' ? 'Non assignées' : label(k));
   const pickWho = (k) => { setWho(k); saveFilters({ who: k, cat }); };
   const fold = (key) => {
@@ -181,8 +184,7 @@ function App() {
       <header class="top">
         <div class="title"><div><h1>Tâches</h1>{offline && <p>Hors ligne</p>}</div>
           <div class={'people' + (who === 'all' ? '' : ' chosen')} role="group" aria-label="Personnes">{[mySlot, other, 'n'].map((k) => (
-            <button type="button" key={k} aria-pressed={who === k} aria-label={whoName(k)} title={whoName(k)} onClick={() => pickWho(who === k ? 'all' : k)}>
-              <i class={k}>{k !== 'n' && initials(k)}</i></button>))}</div>
+            <button type="button" key={k} aria-pressed={who === k} aria-label={whoName(k)} title={whoName(k)} onClick={() => pickWho(who === k ? 'all' : k)}>{face(k)}</button>))}</div>
           <button type="button" class="icon" aria-label="Paramètres" onClick={() => go('set')}><Icon d={GEAR}><circle cx="12" cy="12" r="3.2" /></Icon></button></div>
       </header>
       <div class="split">
@@ -214,8 +216,7 @@ function App() {
                       onClick={() => tick(t)}><span><Icon d={CHECK} size={14} w={3.2} /></span></button>
                     <button type="button" class="body" onClick={() => open(t)}><b>{t.title}{progress(t.subs) && <small> {progress(t.subs)}</small>}</b>
                       {(meta || t.repeat) && <span class={g.key === 'late' ? 'late' : ''}>{t.repeat && <i class="again" role="img" aria-label={nameIn(REPEAT, t.repeat)}><Drawing svg={REPEAT_ICON} size={13} /></i>}{meta}</span>}</button>
-                    <span class="who" role="img" aria-label={own(t.cat) ? 'Perso' : label(t.who)}>{own(t.cat) ? <Drawing svg={LOCK_ICON} size={17} /> : (t.who === 'b' ? [mySlot, other] : [t.who]).map((k) => (
-                      <i key={k} class={k}>{k !== 'n' && initials(k)}</i>))}</span>
+                    <span class="who" role="img" aria-label={own(t.cat) ? 'Perso' : label(t.who)}>{own(t.cat) ? <Drawing svg={LOCK_ICON} size={17} /> : (t.who === 'b' ? [mySlot, other] : [t.who]).map(face)}</span>
                   </div>);
               })}
             </section>);
@@ -355,12 +356,13 @@ const IconGrid = ({ value, pick }) => (
     <button type="button" key={k} class={color} aria-pressed={value === k} aria-label={text} onClick={() => pick(k)}><Drawing svg={svg} size={23} /></button>))}</div>
 );
 
-function Settings({ settings, tasks, mySlot, other, label, catName, known, own, run, user }) {
+function Settings({ settings, tasks, mySlot, other, label, catName, known, own, run, user, initials, face }) {
   const [theme, setTheme] = useState(savedTheme);
   const [asking, setAsking] = useState('');
   const [name, setName] = useState('');
   const [newIcon, setNewIcon] = useState('list');
   const [picking, setPicking] = useState(null); // catégorie dont on choisit l'icône, '' pour la nouvelle
+  const [posing, setPosing] = useState(''); // personne dont on choisit l'avatar
   const [problem, setProblem] = useState('');
   const [moving, setMoving] = useState(''); // catégorie à partager ou à rendre perso
   const [newOwner, setNewOwner] = useState('');
@@ -369,7 +371,7 @@ function Settings({ settings, tasks, mySlot, other, label, catName, known, own, 
     ev.preventDefault();
     const n = name.trim();
     if (!n) return;
-    if (['Toutes', NONE, ...settings.cats.map((c) => c.name)].some((c) => c.toLowerCase() === n.toLowerCase())) { setProblem('Cette catégorie existe déjà.'); return; }
+    if (['Planning', NONE, ...settings.cats.map((c) => c.name)].some((c) => c.toLowerCase() === n.toLowerCase())) { setProblem('Cette catégorie existe déjà.'); return; }
     run(store.addCat(n, newIcon, newOwner));
     setName('');
     setNewIcon('list');
@@ -407,12 +409,22 @@ function Settings({ settings, tasks, mySlot, other, label, catName, known, own, 
     setLeaving('Déconnexion…');
     if (!(await store.leave())) setLeaving('Des modifications attendent Internet. Réessayez une fois connecté.');
   };
+  const Person = ({ slot, ...field }) => {
+    const chosen = avatarOf(settings, slot);
+    const pick = (id) => { run(store.setAvatar(slot, id)); setPosing(''); };
+    return (<div key={slot}><div class="person"><button type="button" class="pose" aria-label={`Changer l'avatar de ${label(slot)}`} aria-expanded={posing === slot} onClick={() => setPosing(posing === slot ? '' : slot)}>{face(slot)}</button>
+      <NameField {...field} value={settings.names[slot]} onSave={(v) => run(store.setName(slot, v))} /></div>
+      {posing === slot && <div class="icons poses" role="group" aria-label="Avatar">
+        <button type="button" aria-pressed={!chosen} aria-label="Garder l'initiale" onClick={() => pick('')}>{initials(slot)}</button>
+        {Object.entries(AVATARS).map(([id, name]) => <button type="button" key={id} aria-pressed={chosen === id} aria-label={name} onClick={() => pick(id)}><img src={avatarUrl(id)} alt="" /></button>)}</div>}</div>);
+  };
   return (
     <div class="page"><Head title="Paramètres" />
       <div class="settings">
-        <section><h2>Prénoms</h2>
-          <NameField id="moi" text="Mon prénom" value={settings.names[mySlot]} onSave={(v) => run(store.setName(mySlot, v))} />
-          <NameField id="autre" text="Prénom de l'autre personne" value={settings.names[other]} onSave={(v) => run(store.setName(other, v))} /></section>
+        <section><h2>Prénoms et avatars</h2>
+          {Person({ slot: mySlot, id: 'moi', text: 'Mon prénom' })}
+          {Person({ slot: other, id: 'autre', text: "Prénom de l'autre personne" })}
+          <p class="small">Touchez un rond pour changer d'avatar. Il est le même sur vos deux téléphones.</p></section>
         <section><h2>Couleur</h2>
           <div class="themes">{THEMES.map((t) => (
             <button type="button" key={t.id} aria-pressed={theme.id === t.id} style={{ background: t.vars.head, color: t.vars.ink, borderColor: theme.id === t.id ? t.vars.ink : t.dark ? t.vars.fline : t.vars.head }}
