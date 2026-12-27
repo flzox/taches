@@ -8,7 +8,7 @@ import { clearCopy, saveCopy } from './copy.js';
 import { saveFilters, savedFilters } from './filters.js';
 import { ALL_ICON, DAY_ICON, EDIT_ICON, ICONS, LOCK_ICON, NONE_ICON, PLUS_ICON, REPEAT_ICON, USER_ICON, iconOf } from './icons.js';
 import { progress, sorted } from './subs.js';
-import { keepUpToDate, setBusy } from './update.js';
+import { keepUpToDate, setBusy, track } from './update.js';
 
 const NONE = 'Sans catégorie';
 const Icon = ({ d, size = 24, w = 2, children }) => (
@@ -105,7 +105,7 @@ function App() {
     else if (err.code !== 'unavailable') setToast({ text: "La modification n'a pas pu être enregistrée." });
   }
   const go = (s) => { history.pushState({ screen: s }, ''); setScreen(s); };
-  const run = (p) => { p.catch(fail); };
+  const run = (p) => { track(p); p.catch(fail); };
 
   if (error === 'load') {
     return (<Message text="L'appli n'a pas pu se charger."><button type="button" class="primary" onClick={() => location.reload()}>Réessayer</button></Message>);
