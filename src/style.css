@@ -75,10 +75,13 @@ b { font-weight: 500; }
 .body small { font-size: inherit; white-space: nowrap; }
 .body span { margin-top: 1px; font-size: 13px; color: var(--mute); }
 .small { font-size: 14px; color: var(--mute); }
+.tag { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--head); color: var(--ink); font-style: normal; font-weight: 600; vertical-align: 0; }
+.tag.after { margin-left: 8px; }
+.dark .tag { background: color-mix(in srgb, var(--ink) 20%, var(--card)); }
 .who { flex: none; min-width: 30px; margin-left: 8px; display: flex; justify-content: flex-end; }
-.who i, .people i, .pose i { border-radius: 50%; font-style: normal; font-weight: 600; display: grid; place-items: center; }
+.who i, .people i, .pose i, .talk i { border-radius: 50%; font-style: normal; font-weight: 600; display: grid; place-items: center; }
 .who i { width: 30px; height: 30px; font-size: 13px; }
-:is(.who, .people, .pose) img { display: block; width: 78%; height: 78%; }
+:is(.who, .people, .pose, .talk) img { display: block; width: 78%; height: 78%; }
 .who i + i { margin-left: -4px; box-shadow: 0 0 0 2px var(--card); }
 i.f { background: var(--fb); color: var(--ft); } i.a { background: var(--ab); color: var(--at); } i.n { border: 1.5px dashed var(--fline); }
 .sub { border-bottom: 1px solid var(--line); }
@@ -91,6 +94,13 @@ i.f { background: var(--fb); color: var(--ft); } i.a { background: var(--ab); co
 .whole.done h2 { text-decoration: line-through; color: var(--mute); }
 .fields h3 { margin: 0; font-size: 17px; font-weight: 600; }
 .add { gap: 12px; color: var(--mute); } .add svg { flex: none; } .add input { min-height: 52px; padding: 0; border: 0; background: transparent; color: var(--ink); }
+.talk i { flex: none; width: 32px; height: 32px; font-size: 14px; }
+.comment { display: flex; gap: 10px; padding: 10px 0; } .comment > div { flex: 1; min-width: 0; } .comment p { overflow-wrap: anywhere; }
+.comment .small { font-size: 13px; } .comment .small b { font-weight: 600; color: var(--ink); } .comment .icon { margin: -6px -12px 0 0; color: var(--mute); }
+.write { position: relative; display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.write input { min-height: 48px; padding: 0 52px 0 16px; border-radius: 24px; }
+.write button { position: absolute; right: 4px; width: 40px; height: 40px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--acc); color: var(--on); }
+.write button:disabled { background: none; color: var(--mute); }
 .summary { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; background: var(--soft); text-align: left; font-size: 15px; }
 .facts { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .facts > span { min-width: 0; display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; } .facts svg { flex: none; color: var(--c, var(--mute)); }

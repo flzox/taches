@@ -1,14 +1,14 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import * as store from './link.js';
-import { REPEAT, WHEN, currentWhen, ends, fullDay, group, iso, nextDue, shortDay } from './dates.js';
+import { REPEAT, WHEN, currentWhen, ends, fullDay, group, iso, moment, nextDue, shortDay } from './dates.js';
 import { THEMES, applyTheme, saveTheme, savedTheme } from './themes.js';
 import AVATARS, { avatarOf, avatarUrl } from './avatars.js';
 import { toCsv } from './csv.js';
 import { clearCopy, saveCopy } from './copy.js';
 import { saveFilters, saveFolded, savedFilters, savedFolded } from './filters.js';
-import { DAY_ICON, EDIT_ICON, ICONS, LOCK_ICON, NONE_ICON, PLANNING_ICON, PLUS_ICON, REPEAT_ICON, USER_ICON, iconOf } from './icons.js';
-import { progress, sorted } from './subs.js';
+import { BUBBLE_ICON, DAY_ICON, EDIT_ICON, ICONS, LOCK_ICON, NONE_ICON, PLANNING_ICON, PLUS_ICON, REPEAT_ICON, SEND_ICON, USER_ICON, iconOf } from './icons.js';
+import { byTime, progress, sorted } from './subs.js';
 import { keepUpToDate, setBusy, track } from './update.js';
 
 const NONE = 'Sans catégorie';
@@ -257,13 +257,15 @@ function App() {
             return (<section key={g.key} class={shut ? 'shut' : ''}><h3 class={g.key === 'late' ? 'late' : ''}>{folds
               ? <button type="button" aria-expanded={!shut} onClick={() => fold(g.key)}><Icon d="M6 9l6 6 6-6" size={16} />{heading}</button> : heading}</h3>
               {!shut && g.items.map((t) => {
+                const notes = byTime(t.comments).length;
                 const meta = [t.due && (currentWhen(t, e) === 'date' || t.due < e.today) && shortDay(t.due, e), activeCat === 'all' && catName(t.cat)].filter(Boolean).join(' · ');
                 return (
                   <div class={'task' + (t.done ? ' done' : '') + (picked?.includes(t.id) ? ' picked' : '')} key={t.id} {...pressing(t.id)}>
                     <button type="button" class="tick" {...(picked ? { role: 'checkbox', 'aria-checked': picked.includes(t.id) } : { role: null, 'aria-checked': null })} aria-label={picked ? t.title : (t.done ? 'Remettre à faire : ' : 'Marquer comme fait : ') + t.title}
                       onClick={() => tick(t)}><span><Icon d={CHECK} size={14} w={3.2} /></span></button>
                     <button type="button" class="body" onClick={() => open(t)}><b>{t.title}{progress(t.subs) && <small> {progress(t.subs)}</small>}</b>
-                      {(meta || t.repeat) && <span class={g.key === 'late' ? 'late' : ''}>{t.repeat && <i class="again" role="img" aria-label={nameIn(REPEAT, t.repeat)}><Drawing svg={REPEAT_ICON} size={13} /></i>}{meta}</span>}</button>
+                      {(meta || t.repeat || notes > 0) && <span class={g.key === 'late' ? 'late' : ''}>{t.repeat && <i class="again" role="img" aria-label={nameIn(REPEAT, t.repeat)}><Drawing svg={REPEAT_ICON} size={13} /></i>}{meta}
+                        {notes > 0 && <em class={'tag' + (meta || t.repeat ? ' after' : '')} role="img" aria-label={`${notes} commentaire${notes > 1 ? 's' : ''}`}><Drawing svg={BUBBLE_ICON} size={13} />{notes}</em>}</span>}</button>
                     <span class="who" role="img" aria-label={own(t.cat) ? 'Perso' : label(t.who)}>{own(t.cat) ? <Drawing svg={LOCK_ICON} size={17} /> : (t.who === 'b' ? [mySlot, other] : [t.who]).map(face)}</span>
                   </div>);
               })}
@@ -281,8 +283,36 @@ function App() {
   );
 }
 
+// Commentaires signés. On ne supprime que les siens.
+function Comments({ task: t, e, mySlot, label, face, run }) {
+  const [text, setText] = useState('');
+  const written = useRef('');
+  const write = (v) => { written.current = v; setText(v); };
+  const send = () => {
+    const said = written.current.trim();
+    if (!said) return;
+    write('');
+    run(store.setComment(t.id, ...store.newComment(said, mySlot)));
+  };
+  // Comme pour une sous-tâche, un texte pas encore envoyé part quand on quitte l'écran.
+  const leaving = useRef(send);
+  leaving.current = send;
+  useEffect(() => () => leaving.current(), []);
+  const all = byTime(t.comments);
+  return (
+    <section class="talk"><h3>Commentaires{all.length > 0 && ` (${all.length})`}</h3>
+      {all.map(([id, c]) => (
+        <div class="comment" key={id}>{face(c.by)}<div><p class="small"><b>{label(c.by)}</b> · {moment(c.at, e)}</p><p>{c.text}</p></div>
+          {c.by === mySlot && <button type="button" class="icon" aria-label={'Supprimer le commentaire : ' + c.text} onClick={() => run(store.removeComment(t.id, id))}><Icon d="M7 7l10 10M17 7L7 17" size={20} /></button>}</div>))}
+      <div class="write">{face(mySlot)}<input aria-label="Nouveau commentaire" placeholder="Ajouter un commentaire" maxLength={500} autocomplete="off" enterkeyhint="send" value={text}
+        onInput={(ev) => write(ev.currentTarget.value)} onKeyDown={(ev) => { if (ev.key === 'Enter' && !ev.isComposing) send(); }} />
+        <button type="button" aria-label="Envoyer" disabled={!text.trim()} onMouseDown={(ev) => ev.preventDefault()} onClick={send}><Drawing svg={SEND_ICON} size={20} /></button></div>
+    </section>
+  );
+}
+
 // Une tâche ouverte : ses sous-tâches d'abord, et un résumé de ses réglages, qui ouvre la fiche.
-function Task({ task: t, settings, e, label, catName, known, own, run, tick, edit }) {
+function Task({ task: t, settings, e, mySlot, label, catName, known, own, run, tick, edit, face }) {
   const [text, setText] = useState('');
   const written = useRef('');
   const write = (v) => { written.current = v; setText(v); };
@@ -323,6 +353,7 @@ function Task({ task: t, settings, e, label, catName, known, own, run, tick, edi
           <div class="task add"><Drawing svg={PLUS_ICON} size={20} /><input aria-label="Nouvelle sous-tâche" placeholder="Ajouter une sous-tâche" maxLength={200} autocomplete="off" enterkeyhint="done" value={text}
             onInput={(ev) => write(ev.currentTarget.value)} onBlur={add} onKeyDown={(ev) => { if (ev.key === 'Enter' && !ev.isComposing) add(); }} /></div></section>
         {subs.length > 0 && summary}
+        <Comments {...{ task: t, e, mySlot, label, face, run }} />
       </main></div>
   );
 }

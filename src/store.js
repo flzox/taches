@@ -114,6 +114,10 @@ export const setSub = (taskId, id, sub) => updateDoc(doc(tasksRef, taskId), { ['
 export const setSubDone = (taskId, id, done) => updateDoc(doc(tasksRef, taskId), { [`subs.${id}.done`]: done, updatedAt: serverTimestamp() });
 export const removeSub = (taskId, id) => updateDoc(doc(tasksRef, taskId), { ['subs.' + id]: deleteField(), updatedAt: serverTimestamp() });
 
+// Commentaires : { id: { text, by, at } }, by étant la place (f ou a) de la personne et at l'heure de son téléphone.
+export const setComment = (taskId, id, comment) => updateDoc(doc(tasksRef, taskId), { ['comments.' + id]: comment, updatedAt: serverTimestamp() });
+export const removeComment = (taskId, id) => updateDoc(doc(tasksRef, taskId), { ['comments.' + id]: deleteField(), updatedAt: serverTimestamp() });
+
 export const setName = (slot, name) => updateDoc(settingsRef, { ['names.' + slot]: name.trim() });
 export const setAvatar = (slot, avatar) => updateDoc(settingsRef, { ['avatars.' + slot]: avatar });
 // Les icônes sont à part de « cats », pour ne pas toucher aux catégories déjà enregistrées.

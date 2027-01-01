@@ -14,10 +14,9 @@ const later = (name) => (...args) => ready.then((s) => s[name](...args));
 // Chaque compte occupe une des deux places (f ou a).
 export const slotOf = (settings, uid) => ['f', 'a'].find((k) => settings?.uids?.[k] === uid) || null;
 
-export function newSub(title) {
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, '0')).join('');
-  return [id, { title, done: false, order: Date.now() }];
-}
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, '0')).join('');
+export const newSub = (title) => [newId(), { title, done: false, order: Date.now() }];
+export const newComment = (text, by) => [newId(), { text, by, at: Date.now() }];
 
 export function onUser(cb, onError) { ready.then((s) => s.onUser(cb), onError); }
 export function watch(callbacks) {
@@ -28,6 +27,6 @@ export function watch(callbacks) {
 }
 // Appelé directement : le navigateur n'ouvre la fenêtre Google que dans la foulée du toucher.
 export const signIn = () => store.signIn();
-export const [leave, join, saveTask, setDone, reschedule, removeTask, restoreTask, setSub, setSubDone, removeSub, setName, setAvatar, addCat, setCatIcon, setCatOwner, removeCat] = [
-  'leave', 'join', 'saveTask', 'setDone', 'reschedule', 'removeTask', 'restoreTask', 'setSub', 'setSubDone', 'removeSub', 'setName', 'setAvatar', 'addCat', 'setCatIcon', 'setCatOwner', 'removeCat',
+export const [leave, join, saveTask, setDone, reschedule, removeTask, restoreTask, setSub, setSubDone, removeSub, setComment, removeComment, setName, setAvatar, addCat, setCatIcon, setCatOwner, removeCat] = [
+  'leave', 'join', 'saveTask', 'setDone', 'reschedule', 'removeTask', 'restoreTask', 'setSub', 'setSubDone', 'removeSub', 'setComment', 'removeComment', 'setName', 'setAvatar', 'addCat', 'setCatIcon', 'setCatOwner', 'removeCat',
 ].map(later);

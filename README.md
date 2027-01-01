@@ -9,6 +9,8 @@ Liste de tâches partagée entre deux personnes. Site statique (Preact), donnée
 
 Une tâche peut porter `subs`, `{ id: { title, done, order } }` ; les plus anciennes ne l'ont pas.
 
+Elle peut aussi porter `comments`, `{ id: { text, by, at } }` : le texte, la place (`f` ou `a`) de la personne qui l'a écrit, et l'heure en millisecondes. Chacun ne supprime que les siens.
+
 Une tâche qui se répète porte `repeat` (`j1`, `s1`, `s2`, `m1`, `a1`) et `repeatFrom`, sa première échéance. La cocher ne la termine pas : elle passe à sa prochaine date.
 
 L'icône d'une catégorie est dans `foyer/reglages`, `icons: { idCatégorie: nom }`, avec une icône par défaut quand elle manque. Les dessins

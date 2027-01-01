@@ -107,6 +107,27 @@ const srv = http.createServer((q, r) => {
     await hold('Lot un'); await A.getByText('Lot deux', { exact: true }).tap(); await A.getByText('Lot trois', { exact: true }).tap(); await btn(A, 'Supprimer les tâches choisies').tap(); await gone(B, 'Lot trois'); await over();
     await A.getByText('Acheter du pain', { exact: false }).first().tap(); await btn(A, 'Retour').tap(); await over();
   });
+  await step('commentaires', async () => {
+    const line = (p) => p.locator('.task').filter({ hasText: 'Ranger la chambre' });
+    const field = (p) => p.getByLabel('Nouveau commentaire');
+    for (const p of [A, B]) await line(p).locator('.body').click();
+    assert.ok(await btn(A, 'Envoyer').isDisabled());
+    // Les deux écrivent en même temps, l'un avec Entrée, l'autre avec le bouton.
+    await field(A).fill('Il faut <b>deux</b> cartons'); await field(B).fill("D'accord, je les apporte");
+    await Promise.all([field(A).press('Enter'), btn(B, 'Envoyer').click()]);
+    for (const p of [A, B]) { await p.getByText('Commentaires (2)').waitFor(); await p.getByText('Il faut <b>deux</b> cartons', { exact: true }).waitFor(); assert.equal(await p.getByRole('button', { name: /^Supprimer le commentaire/ }).count(), 1, 'seulement le sien'); assert.equal(await field(p).inputValue(), ''); }
+    assert.match(await A.locator('.comment').first().textContent(), /Aujourd'hui, \d+ h \d\d/);
+    if (shots) await A.screenshot({ path: shots + '/commentaires.png', fullPage: true });
+    // Pas envoyé : gardé en quittant l'écran.
+    await field(A).fill('Et du scotch'); await A.goBack(); for (const p of [A]) await line(p).getByLabel('3 commentaires').waitFor();
+    if (shots) await A.screenshot({ path: shots + '/liste-commentaires.png' });
+    await btn(B, 'Retour').click(); await line(B).getByLabel('3 commentaires').waitFor();
+    await line(B).locator('.body').click(); await btn(B, "Supprimer le commentaire : D'accord, je les apporte").click(); await line(A).getByLabel('2 commentaires').waitFor();
+    // Modifier la tâche garde ses commentaires.
+    await line(A).locator('.body').click(); await settings(A); await btn(A, 'Enregistrer').click(); await A.getByText('Commentaires (2)').waitFor().catch(() => {});
+    if (await btn(A, 'Retour').count()) await btn(A, 'Retour').click(); await line(A).getByLabel('2 commentaires').waitFor();
+    await btn(B, 'Retour').click();
+  });
   await step('sous-tâches', async () => {
     const line = (p, t) => p.locator('.body b').filter({ hasText: t }); // le titre peut être suivi de « (1/2) »
     const field = (p) => p.getByLabel('Nouvelle sous-tâche');
