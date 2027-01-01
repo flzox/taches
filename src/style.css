@@ -37,6 +37,9 @@ b { font-weight: 500; }
 .veil { position: absolute; inset: 0; z-index: 1; background: var(--veil); }
 .rail button { position: relative; display: flex; align-items: center; width: 100%; min-height: 50px; padding: 0; text-align: left; }
 .rail button:focus-visible { outline-offset: -3px; }
+.rail [data-cat] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.rail.sorting [data-cat]:not(.lifted) { transition: transform .15s; }
+.rail .lifted { z-index: 1; border-radius: 12px; background: var(--card); box-shadow: 0 5px 16px rgb(30 25 45 / .35); } .rail .lifted .pic { color: var(--c); }
 .rail .fold { border-bottom: 1px solid var(--line); }
 .rail [aria-pressed=true] { background: var(--soft); }
 .pic { flex: none; width: 53px; display: grid; place-items: center; color: var(--pic); }
@@ -159,7 +162,7 @@ input::placeholder { color: var(--mute); opacity: 1; }
 .icons.named svg { color: var(--c); }
 .dark .icons.named svg { color: color-mix(in srgb, var(--c) 45%, #fff); }
 .icons [aria-pressed=true] { border-color: var(--ink); background: var(--soft); }
-@media (prefers-reduced-motion: reduce) { .rail, .head > svg, .people i, .list h3 svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .rail, .rail.sorting [data-cat], .head > svg, .people i, .list h3 svg { transition: none; } }
 .danger { min-height: 48px; padding: 0 4px; color: var(--danger); font-size: 15px; font-weight: 600; }
 .row .icon { width: 44px; margin: 0 -10px 0 -4px; }
 .move { min-height: 48px; padding: 0 4px; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }

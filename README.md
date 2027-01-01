@@ -17,6 +17,8 @@ L'icône d'une catégorie est dans `foyer/reglages`, `icons: { idCatégorie: nom
 (`src/icons.js`, et `src/more-icons.js` pour ceux qu'on trouve par la recherche, chargé seulement dans les paramètres) viennent de [Lucide](https://lucide.dev), licence ISC.
 Une icône de `more-icons.js` a aussi son dessin dans `drawings: { idCatégorie: [nom, couleur, dessin] }`, pour s'afficher dès l'ouverture.
 
+L'ordre des catégories est propre à chaque téléphone (`localStorage`, clé `ordre`) : appui long dans la colonne, puis glisser (`src/sort.js`).
+
 L'avatar d'une personne est dans `foyer/reglages`, `avatars: { f: nom, a: nom }`. Absent ou vide, son initiale s'affiche. Les dessins
 (`public/avatar-*.svg`) viennent de [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), licence MIT.
 

@@ -21,3 +21,19 @@ export function savedFolded() {
 export function saveFolded(keys) {
   try { localStorage.setItem(FOLDED, JSON.stringify(keys)); } catch { /* le repli reste valable jusqu'à la fermeture */ }
 }
+
+// L'ordre des catégories dans la colonne, propre à ce téléphone. Celles qui n'y sont pas encore viennent à la fin.
+const ORDER = 'ordre';
+export function savedOrder() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(ORDER));
+    return Array.isArray(ids) ? ids : [];
+  } catch { return []; }
+}
+export function saveOrder(ids) {
+  try { localStorage.setItem(ORDER, JSON.stringify(ids)); } catch { /* l'ordre reste valable jusqu'à la fermeture */ }
+}
+export const inOrder = (cats, ids) => {
+  const rank = (c) => (ids.includes(c.id) ? ids.indexOf(c.id) : ids.length);
+  return [...cats].sort((a, b) => rank(a) - rank(b));
+};

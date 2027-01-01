@@ -6,8 +6,9 @@ import { THEMES, applyTheme, saveTheme, savedTheme } from './themes.js';
 import AVATARS, { avatarOf, avatarUrl } from './avatars.js';
 import { toCsv } from './csv.js';
 import { clearCopy, saveCopy } from './copy.js';
-import { saveFilters, saveFolded, savedFilters, savedFolded } from './filters.js';
+import { inOrder, saveFilters, saveFolded, saveOrder, savedFilters, savedFolded, savedOrder } from './filters.js';
 import { BUBBLE_ICON, DAY_ICON, EDIT_ICON, ICONS, LOCK_ICON, NONE_ICON, PLANNING_ICON, PLUS_ICON, REPEAT_ICON, SEND_ICON, USER_ICON, iconOf } from './icons.js';
+import { sorter } from './sort.js';
 import { byTime, progress, sorted } from './subs.js';
 import { keepUpToDate, setBusy, track } from './update.js';
 
@@ -57,6 +58,12 @@ function App() {
   const [who, setWho] = useState(() => savedFilters().who);
   const [cat, setCat] = useState(() => savedFilters().cat);
   const [folded, setFolded] = useState(savedFolded);
+  const [order, setOrder] = useState(savedOrder);
+  const [rail] = useState(() => sorter((ids) => setOrder((old) => {
+    const next = [...ids, ...old.filter((id) => !ids.includes(id))];
+    saveOrder(next);
+    return next;
+  })));
   const [showDone, setShowDone] = useState(false);
   const [wide, setWide] = useState(false);
   const [toast, setToast] = useState(null);
@@ -128,7 +135,7 @@ function App() {
   const other = mySlot === 'f' ? 'a' : 'f';
   const own = (id) => allSettings.owners?.[id] === mySlot; // catégorie perso, même supprimée depuis
   const visible = (id) => !allSettings.owners?.[id] || own(id);
-  const settings = { ...allSettings, cats: [...allSettings.cats.filter((c) => !allSettings.owners?.[c.id]), ...allSettings.cats.filter((c) => own(c.id))] };
+  const settings = { ...allSettings, cats: [...inOrder(allSettings.cats.filter((c) => !allSettings.owners?.[c.id]), order), ...inOrder(allSettings.cats.filter((c) => own(c.id)), order)] };
   const tasks = allTasks.filter((t) => visible(t.cat));
   const label = (k) => ({ b: 'Les deux', n: 'Non assignée' }[k] || settings.names[k] || (k === mySlot ? 'Moi' : 'Autre'));
   const catName = (id) => settings.cats.find((c) => c.id === id)?.name || NONE;
@@ -237,11 +244,11 @@ function App() {
       </header>}
       <div class="split">
         <div class="rail-place">
-          <nav class={'rail' + (wide ? ' wide' : '')} aria-label="Catégories" onKeyDown={(ev) => { if (ev.key === 'Escape') setWide(false); }}>
+          <nav ref={rail} class={'rail' + (wide ? ' wide' : '')} aria-label="Catégories" onKeyDown={(ev) => { if (ev.key === 'Escape') setWide(false); }}>
             <button type="button" class="fold" aria-expanded={wide} aria-label={wide ? 'Réduire les catégories' : 'Élargir les catégories'} onClick={() => setWide(!wide)}>
               <span class="pic"><Icon d={wide ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} size={22} /></span><span class="name">Catégories</span></button>
             {cats.map((c, i) => [i === 1 && <div key="cut" class="cut" />, own(c.id) && !own(cats[i - 1].id) && <div key="perso" class="apart">{wide && 'Perso'}</div>,
-              <button type="button" key={c.id} class={c.color} aria-pressed={activeCat === c.id} aria-label={`${c.name} (${count(c.id)})${own(c.id) ? ', perso' : ''}`} title={c.name}
+              <button type="button" key={c.id} {...(c.id && c.id !== 'all' && { 'data-cat': c.id, 'data-side': own(c.id) ? 'perso' : 'partagee' })} class={c.color} aria-pressed={activeCat === c.id} aria-label={`${c.name} (${count(c.id)})${own(c.id) ? ', perso' : ''}`} title={c.name}
                 onClick={() => { if (picked) stopPicking(); setCat(c.id); saveFilters({ who, cat: c.id }); setWide(false); }}>
                 <span class="pic"><Drawing svg={c.svg} /></span><span class="name">{c.name}</span><span class="count">{count(c.id) || ''}</span></button>])}
           </nav>

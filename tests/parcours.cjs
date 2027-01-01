@@ -185,6 +185,37 @@ const srv = http.createServer((q, r) => {
     await btn(A, 'Supprimer Travaux').click(); if (shots) await A.screenshot({ path: shots + '/reglages.png', fullPage: true });
     await btn(A, 'Supprimer').click(); await cat(B, 'Sans catégorie').click(); await seen(B, "Réparer l'étagère"); await cat(B, 'Planning').click();
   });
+  await step('ordre des catégories par appui long, propre au téléphone', async () => {
+    const order = (p) => p.locator('.rail .name').allTextContents();
+    const cdp = await A.context().newCDPSession(A);
+    const touch = (type, at) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
+    const drag = async (name, dy, wait = 600) => {
+      const r = await cat(A, name).boundingBox(); const at = { x: r.x + 26, y: r.y + 25 };
+      await touch('touchStart', at); await A.waitForTimeout(wait);
+      for (let i = 1; i < 9; i++) await touch('touchMove', { x: at.x + 3, y: at.y + dy * i / 8 });
+      if (shots) await A.screenshot({ path: shots + '/ordre.png' });
+      await touch('touchEnd'); await A.waitForTimeout(200);
+    };
+    for (const n of ['Une perso', 'Deux perso']) { await btn(A, 'Perso').click(); await A.getByRole('textbox', { name: 'Nouvelle catégorie' }).fill(n); await btn(A, 'Créer').click(); await btn(A, 'Partager ' + n).waitFor(); }
+    await btn(A, 'Retour').click();
+    const all = await order(A); const before = await order(B);
+    const at = all.indexOf('Une perso'); const shared = all.slice(2, at).filter((n) => n !== 'Sans catégorie');
+    const last = shared.at(-1);
+    await drag(last, -2000); // bien trop haut : reste sous Planning
+    assert.deepEqual((await order(A)).slice(0, 3), ['Catégories', 'Planning', last]); await title(A, 'Planning');
+    await drag(last, 2000); // bien trop bas : reste parmi les partagées
+    assert.deepEqual(await order(A), all);
+    await drag('Deux perso', -2000);
+    assert.deepEqual((await order(A)).slice(-2), ['Deux perso', 'Une perso'], 'une perso reste parmi les perso');
+    await drag('Une perso', 2000); await drag('Deux perso', 60, 50); // sans appui long, rien ne bouge
+    assert.deepEqual((await order(A)).slice(-2), ['Deux perso', 'Une perso']);
+    await drag(shared[0], 60); const mine = await order(A); assert.deepEqual(mine.slice(2, 4), [shared[1], shared[0]]);
+    assert.deepEqual(await order(B), before, "l'ordre de l'autre ne bouge pas");
+    await A.reload(); await cat(A, 'Planning').waitFor(); assert.deepEqual(await order(A), mine, "gardé à l'ouverture");
+    await cat(A, shared[0]).click(); await title(A, shared[0]); await cat(A, 'Planning').click();
+    await drag(shared[0], -60); await btn(A, 'Paramètres').click();
+    for (const n of ['Une perso', 'Deux perso']) { await btn(A, 'Supprimer ' + n).click(); await btn(A, 'Supprimer').click(); await btn(A, 'Supprimer ' + n).waitFor({ state: 'detached' }); }
+  });
   await step('catégories perso : séparées, partagées, supprimées sans fuite', async () => {
     await btn(A, 'Perso').click(); await A.getByRole('textbox', { name: 'Nouvelle catégorie' }).fill('Surprises'); await btn(A, 'Créer').click(); await btn(A, 'Partager Surprises').waitFor(); await btn(A, 'Retour').click();
     await cat(A, 'Surprises').click(); await add(A, 'Cacher le cadeau'); await A.getByRole('img', { name: 'Perso' }).waitFor(); if (shots) await A.screenshot({ path: shots + '/perso-liste.png' });
