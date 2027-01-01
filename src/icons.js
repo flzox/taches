@@ -76,7 +76,13 @@ export const REPEAT_ICON = '<path d="m17 2 4 4-4 4"/> <path d="M3 11v-1a4 4 0 0 
 export const EDIT_ICON = '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/> <path d="m15 5 4 4"/>';
 export const PLUS_ICON = '<path d="M5 12h14"/> <path d="M12 5v14"/>';
 const STARTING = { travaux: 'hammer', enfants: 'blocks', quotidien: 'house' };
+// Une icône hors de cette liste vient de more-icons.js. Son dessin est gardé dans les réglages (drawings: { idCatégorie: [nom, couleur, dessin] }),
+// pour s'afficher dès l'ouverture sans charger toute la collection. Il vient de la base : on n'accepte que des formes simples.
+const SHAPES = /^(<(path|circle|rect|line|polyline|polygon|ellipse)( (d|cx|cy|r|rx|ry|x|y|x1|x2|y1|y2|width|height|points|transform|fill)="[\w\s.,()#-]*")+ ?\/>\s*)+$/;
 export const iconOf = (settings, id) => {
   const name = settings.icons?.[id] || STARTING[id];
-  return ICONS[name] ? name : 'list';
+  if (Object.hasOwn(ICONS, name ?? '')) return { name, color: ICONS[name][0], svg: ICONS[name][2] };
+  const [drawn, color, svg] = settings.drawings?.[id] || [];
+  if (name && drawn === name && /^[a-z]+$/.test(color) && SHAPES.test(svg)) return { name, color, svg };
+  return { name: 'list', color: ICONS.list[0], svg: ICONS.list[2] };
 };

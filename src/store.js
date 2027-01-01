@@ -118,12 +118,13 @@ export const setName = (slot, name) => updateDoc(settingsRef, { ['names.' + slot
 export const setAvatar = (slot, avatar) => updateDoc(settingsRef, { ['avatars.' + slot]: avatar });
 // Les icônes sont à part de « cats », pour ne pas toucher aux catégories déjà enregistrées.
 // « owners » donne la place (f ou a) de la personne à qui une catégorie perso appartient. C'est un tri à l'affichage, pas une protection.
-export function addCat(name, icon, owner) {
+// « drawings » garde le dessin d'une icône qui n'est pas dans icons.js ; drawing est absent pour les autres.
+export function addCat(name, icon, drawing, owner) {
   const { id } = doc(tasksRef);
-  return updateDoc(settingsRef, { cats: arrayUnion({ id, name }), ['icons.' + id]: icon, ...(owner && { ['owners.' + id]: owner }) });
+  return updateDoc(settingsRef, { cats: arrayUnion({ id, name }), ['icons.' + id]: icon, ...(drawing && { ['drawings.' + id]: drawing }), ...(owner && { ['owners.' + id]: owner }) });
 }
 export const setCatOwner = (id, owner) => updateDoc(settingsRef, { ['owners.' + id]: owner || deleteField() });
-export const setCatIcon = (id, icon) => updateDoc(settingsRef, { ['icons.' + id]: icon });
+export const setCatIcon = (id, icon, drawing) => updateDoc(settingsRef, { ['icons.' + id]: icon, ['drawings.' + id]: drawing || deleteField() });
 // Les tâches ne sont pas modifiées : une catégorie inconnue s'affiche « Sans catégorie ».
 // « owners » est gardé, sinon les tâches d'une catégorie perso supprimée apparaîtraient chez l'autre personne.
-export const removeCat = (cat) => updateDoc(settingsRef, { cats: arrayRemove(cat), ['icons.' + cat.id]: deleteField() });
+export const removeCat = (cat) => updateDoc(settingsRef, { cats: arrayRemove(cat), ['icons.' + cat.id]: deleteField(), ['drawings.' + cat.id]: deleteField() });

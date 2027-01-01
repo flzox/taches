@@ -213,7 +213,7 @@ function App() {
   // Le chiffre de « Planning » ne compte que les tâches qui ont une échéance.
   const count = (k) => tasks.filter((t) => !t.done && mine(t) && (k === 'all' ? t.due : known(t.cat) === k)).length;
   const cats = [{ id: 'all', name: 'Planning', svg: PLANNING_ICON, color: 'encre' }, ...settings.cats.filter((c) => listed(c.id)).map((c) => {
-    const [color, , svg] = ICONS[iconOf(settings, c.id)];
+    const { color, svg } = iconOf(settings, c.id);
     return { ...c, svg, color };
   })];
   if (activeCat === '' || tasks.some((t) => !known(t.cat) && listed(t.cat))) cats.splice(cats.filter((c) => !own(c.id)).length, 0, { id: '', name: NONE, svg: NONE_ICON, color: 'encre' });
@@ -299,7 +299,7 @@ function Task({ task: t, settings, e, label, catName, known, own, run, tick, edi
   useEffect(() => { if (!t) history.back(); }, [!t]); // supprimée ou rendue perso par l'autre personne
   if (!t) return null;
   const subs = sorted(t.subs);
-  const [color, , svg] = known(t.cat) ? ICONS[iconOf(settings, t.cat)] : ['encre', '', NONE_ICON];
+  const { color, svg } = known(t.cat) ? iconOf(settings, t.cat) : { color: 'encre', svg: NONE_ICON };
   const when = currentWhen(t, e);
   const facts = [[svg, catName(t.cat), color], own(t.cat) ? [LOCK_ICON, 'Perso'] : [USER_ICON, label(t.who)],
     t.due && [DAY_ICON, when === 'date' || t.due < e.today ? shortDay(t.due, e) : nameIn(WHEN, when), t.due < e.today && !t.done ? 'late' : ''], t.repeat && [REPEAT_ICON, nameIn(REPEAT, t.repeat)]].filter(Boolean);
@@ -351,9 +351,9 @@ function Form({ settings, tasks, e, mySlot, other, label, catName, known, own, r
   };
   // La tâche d'une catégorie perso supprimée reste perso tant qu'on ne choisit pas une autre catégorie.
   const [lost] = useState(own(d.cat) && !known(d.cat) ? d.cat : '');
-  const catChoice = (c) => [c.id, c.name, ICONS[iconOf(settings, c.id)][2]];
+  const catChoice = (c) => [c.id, c.name, iconOf(settings, c.id).svg];
   const perso = settings.cats.filter((c) => own(c.id));
-  const [color, , svg] = known(d.cat) ? ICONS[iconOf(settings, d.cat)] : ['encre', '', NONE_ICON];
+  const { color, svg } = known(d.cat) ? iconOf(settings, d.cat) : { color: 'encre', svg: NONE_ICON };
   const pickDue = (k) => { const due = k === 'date' ? d.due || e.today : e[k] || ''; set({ when: k, due, ...(!due && { repeat: '' }) }); };
   const pickRepeat = (k) => set({ repeat: k, ...(k && !d.due && { when: 'today', due: e.today }) });
   const Choices = (list, value, pick) => list.map(([k, l, icon]) => (
@@ -399,16 +399,48 @@ function NameField({ id, text, value, onSave }) {
       onChange={() => { if (v !== null && v.trim() && v.trim() !== value) onSave(v); setV(null); }} /></div>);
 }
 
-const IconGrid = ({ value, pick }) => (
-  <div class="icons" role="group" aria-label="Icône">{Object.entries(ICONS).map(([k, [color, text, svg]]) => (
-    <button type="button" key={k} class={color} aria-pressed={value === k} aria-label={text} onClick={() => pick(k)}><Drawing svg={svg} size={23} /></button>))}</div>
-);
+const plain = (x) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/g, 'oe');
+const wordsOf = (x) => plain(x).split(/[^a-z0-9]+/).filter(Boolean);
+// Les mots tapés sont cherchés au début des mots de chaque icône, sans accents ni pluriel.
+const findIcons = (list, text) => {
+  const asked = wordsOf(text).map((w) => (w.length > 3 ? w.replace(/[sx]$/, '') : w));
+  return list.filter(([, , label, , words = '']) => { const all = wordsOf(`${label} ${words}`); return asked.every((w) => all.some((x) => x.startsWith(w))); });
+};
+const COMMON = Object.entries(ICONS).map(([k, [color, text, svg]]) => [k, color, text, svg]);
+function IconPicker({ value, pick }) {
+  const [list, setList] = useState(COMMON);
+  const [text, setText] = useState('');
+  const [all, setAll] = useState(false);
+  const input = useRef();
+  useEffect(() => {
+    import('./more-icons.js').then(({ WORDS, MORE }) => setList([
+      ...COMMON.map((icon) => [...icon, WORDS[icon[0]]]), ...Object.entries(MORE).map(([k, [color, label, svg, words]]) => [k, color, label, svg, words]),
+    ]), console.error); // sans réseau, les icônes courantes restent proposées
+  }, []);
+  const asked = text.trim();
+  const shown = asked ? findIcons(list, asked) : all ? list : list.filter(([k]) => ICONS[k] || k === value);
+  const named = asked && shown.length <= 18;
+  return (
+    <div class="picker">
+      <div class="search"><Drawing svg={'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'} size={22} />
+        <input ref={input} aria-label="Chercher une icône" placeholder="Chercher : colis, jardin, école…" autocomplete="off" enterkeyhint="search" value={text}
+          onInput={(ev) => setText(ev.currentTarget.value)} onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }} />
+        {text && <button type="button" class="icon" aria-label="Effacer la recherche" onClick={() => { setText(''); input.current.focus(); }}><Icon d="M7 7l10 10M17 7L7 17" size={20} /></button>}</div>
+      <p class="small" role="status">{!asked ? (all ? 'Toutes les icônes' : 'Les plus courantes') : shown.length ? `${shown.length} icône${shown.length > 1 ? 's' : ''}` : 'Aucune icône pour ce mot. Essayez un mot plus simple.'}</p>
+      <div class={'icons' + (named ? ' named' : '')} role="group" aria-label="Icône">{shown.map(([k, color, label, svg]) => (
+        <button type="button" key={k} class={color} aria-pressed={value === k} aria-label={label} onClick={() => pick({ name: k, color, svg })}><Drawing svg={svg} size={named ? 27 : 23} />{named && <span>{label}</span>}</button>))}</div>
+      {!asked && !all && list.length > COMMON.length && <button type="button" class="link" onClick={() => setAll(true)}>Voir les {list.length} icônes</button>}
+    </div>
+  );
+}
+// Le dessin n'est enregistré que pour une icône absente de la liste courante.
+const drawingOf = ({ name, color, svg }) => (ICONS[name] ? null : [name, color, svg]);
 
 function Settings({ settings, tasks, mySlot, other, label, catName, known, own, run, user, initials, face }) {
   const [theme, setTheme] = useState(savedTheme);
   const [asking, setAsking] = useState('');
   const [name, setName] = useState('');
-  const [newIcon, setNewIcon] = useState('list');
+  const [newIcon, setNewIcon] = useState(() => iconOf({}, ''));
   const [picking, setPicking] = useState(null); // catégorie dont on choisit l'icône, '' pour la nouvelle
   const [posing, setPosing] = useState(''); // personne dont on choisit l'avatar
   const [problem, setProblem] = useState('');
@@ -420,24 +452,24 @@ function Settings({ settings, tasks, mySlot, other, label, catName, known, own, 
     const n = name.trim();
     if (!n) return;
     if (['Planning', NONE, ...settings.cats.map((c) => c.name)].some((c) => c.toLowerCase() === n.toLowerCase())) { setProblem('Cette catégorie existe déjà.'); return; }
-    run(store.addCat(n, newIcon, newOwner));
+    run(store.addCat(n, newIcon.name, drawingOf(newIcon), newOwner));
     setName('');
-    setNewIcon('list');
+    setNewIcon(iconOf({}, ''));
     setPicking(null);
   };
-  const IconButton = ({ name: k, id, text }) => (
-    <button type="button" class={'pick ' + ICONS[k][0]} aria-label={text} aria-expanded={picking === id} onClick={() => setPicking(picking === id ? null : id)}>
-      <Drawing svg={ICONS[k][2]} size={23} /></button>
+  const IconButton = ({ icon, id, text }) => (
+    <button type="button" class={'pick ' + icon.color} aria-label={text} aria-expanded={picking === id} onClick={() => setPicking(picking === id ? null : id)}>
+      <Drawing svg={icon.svg} size={23} /></button>
   );
   const otherName = settings.names[other] || "L'autre personne";
   const CatRow = (c) => {
     const n = tasks.filter((t) => t.cat === c.id).length;
     const perso = own(c.id);
     const act = perso ? 'Partager' : 'Rendre perso';
-    return (<div class="cat" key={c.id}><div class="row">{IconButton({ name: iconOf(settings, c.id), id: c.id, text: `Changer l'icône de ${c.name}` })}<div><b>{c.name}</b><span class="small">{n ? `${n} tâche${n > 1 ? 's' : ''}` : 'Aucune tâche'}</span></div>
+    return (<div class="cat" key={c.id}><div class="row">{IconButton({ icon: iconOf(settings, c.id), id: c.id, text: `Changer l'icône de ${c.name}` })}<div><b>{c.name}</b><span class="small">{n ? `${n} tâche${n > 1 ? 's' : ''}` : 'Aucune tâche'}</span></div>
       <button type="button" class="move" aria-label={`${act} ${c.name}`} aria-expanded={moving === c.id} onClick={() => { setMoving(moving === c.id ? '' : c.id); setAsking(''); }}>{act}</button>
       <button type="button" class="icon danger" aria-label={'Supprimer ' + c.name} aria-expanded={asking === c.id} onClick={() => { setAsking(asking === c.id ? '' : c.id); setMoving(''); }}><Drawing svg={ICONS['trash-2'][2]} size={20} /></button></div>
-      {picking === c.id && <IconGrid value={iconOf(settings, c.id)} pick={(k) => { run(store.setCatIcon(c.id, k)); setPicking(null); }} />}
+      {picking === c.id && <IconPicker value={iconOf(settings, c.id).name} pick={(icon) => { run(store.setCatIcon(c.id, icon.name, drawingOf(icon))); setPicking(null); }} />}
       {moving === c.id && <div class="ask"><p>{perso ? `${otherName} verra « ${c.name} » et toutes ses tâches.` : `« ${c.name} » et ses tâches ne s'afficheront plus que chez vous. ${otherName} ne les verra plus.`}</p>
         <div><button type="button" onClick={() => setMoving('')}>Annuler</button>
           <button type="button" class="go" onClick={() => { run(store.setCatOwner(c.id, perso ? '' : mySlot)); setMoving(''); }}>{act}</button></div></div>}
@@ -486,9 +518,9 @@ function Settings({ settings, tasks, mySlot, other, label, catName, known, own, 
             <Chip on={!newOwner} onClick={() => setNewOwner('')}>Partagée</Chip>
             <Chip on={!!newOwner} onClick={() => setNewOwner(mySlot)}><Drawing svg={LOCK_ICON} size={16} />Perso</Chip></div>
           <p class="small">{newOwner ? "Elle ne s'affichera que chez vous." : `${otherName} la verra aussi.`}</p>
-          <form class="new" onSubmit={addCat}>{IconButton({ name: newIcon, id: '', text: 'Icône de la nouvelle catégorie' })}<input aria-label="Nouvelle catégorie" placeholder="Nom de la catégorie" maxLength={24} autocomplete="off" value={name}
+          <form class="new" onSubmit={addCat}>{IconButton({ icon: newIcon, id: '', text: 'Icône de la nouvelle catégorie' })}<input aria-label="Nouvelle catégorie" placeholder="Nom de la catégorie" maxLength={24} autocomplete="off" value={name}
             onInput={(ev) => { setName(ev.currentTarget.value); setProblem(''); }} /><button type="submit" class="primary">Créer</button></form>
-          {picking === '' && <IconGrid value={newIcon} pick={(k) => { setNewIcon(k); setPicking(null); }} />}
+          {picking === '' && <IconPicker value={newIcon.name} pick={(icon) => { setNewIcon(icon); setPicking(null); }} />}
           {problem && <p class="error" role="alert">{problem}</p>}</section>
         <section><h2>Copie de secours</h2><button type="button" class="outline" onClick={exportAll}>Exporter les tâches</button>
           <p class="small">Enregistre sur ce téléphone un fichier à ouvrir avec Google Sheets.</p></section>

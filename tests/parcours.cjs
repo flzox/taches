@@ -152,6 +152,15 @@ const srv = http.createServer((q, r) => {
     await btn(A, 'Fleur').click(); await n.fill('Jardin'); await btn(A, 'Créer').click(); await cat(B, 'Jardin').waitFor();
     const first = await icon(B, 'Jardin'); await btn(A, "Changer l'icône de Jardin").click(); await btn(A, 'Sapin').click();
     for (let i = 0; await icon(B, 'Jardin') === first; i++) { assert.ok(i < 40, "l'icône change chez l'autre"); await B.waitForTimeout(100); }
+    // Recherche : une icône hors de la liste courante, visible chez l'autre et dès l'ouverture sans charger la collection.
+    const search = A.getByLabel('Chercher une icône'), grid = A.locator('.icons');
+    const pine = await icon(B, 'Jardin'); await btn(A, "Changer l'icône de Jardin").click(); await btn(A, 'Voir les 263 icônes').waitFor();
+    for (const [q, name] of [['commandes', 'Suivi de colis'], ['ECOLE', 'École primaire'], ['oeuf', 'Œuf'], ['salle de bain', 'Douche'], ['vétérinaire', 'Patte']]) { await search.fill(q); await grid.getByRole('button', { name, exact: true }).waitFor(); }
+    await search.fill('zzz'); await seen(A, 'Aucune icône pour ce mot. Essayez un mot plus simple.'); await search.fill('commande'); if (shots) await A.screenshot({ path: shots + '/recherche.png' });
+    await btn(A, 'Suivi de colis').click(); for (let i = 0; await icon(B, 'Jardin') === pine; i++) { assert.ok(i < 40, 'icône cherchée chez l\'autre'); await B.waitForTimeout(100); }
+    const found = await icon(B, 'Jardin'); assert.ok(!found.includes('undefined')); const loaded = []; B.on('request', (r) => loaded.push(r.url())); await B.reload(); await cat(B, 'Jardin').waitFor(); assert.equal(await icon(B, 'Jardin'), found); assert.ok(!loaded.some((u) => /more-icons/.test(u)), 'collection non chargée à l\'ouverture');
+    await btn(A, "Changer l'icône de Jardin").click(); await grid.getByRole('button', { name: 'Suivi de colis', pressed: true }).waitFor(); await btn(A, 'Voir les 263 icônes').click(); assert.equal(await grid.getByRole('button').count(), 263); await btn(A, 'Sapin').click();
+    for (let i = 0; await icon(B, 'Jardin') !== pine; i++) { assert.ok(i < 40, 'retour à une icône courante'); await B.waitForTimeout(100); }
     await btn(A, 'Supprimer Travaux').click(); if (shots) await A.screenshot({ path: shots + '/reglages.png', fullPage: true });
     await btn(A, 'Supprimer').click(); await cat(B, 'Sans catégorie').click(); await seen(B, "Réparer l'étagère"); await cat(B, 'Planning').click();
   });

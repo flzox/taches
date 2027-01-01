@@ -12,7 +12,8 @@ Une tâche peut porter `subs`, `{ id: { title, done, order } }` ; les plus ancie
 Une tâche qui se répète porte `repeat` (`j1`, `s1`, `s2`, `m1`, `a1`) et `repeatFrom`, sa première échéance. La cocher ne la termine pas : elle passe à sa prochaine date.
 
 L'icône d'une catégorie est dans `foyer/reglages`, `icons: { idCatégorie: nom }`, avec une icône par défaut quand elle manque. Les dessins
-(`src/icons.js`) viennent de [Lucide](https://lucide.dev), licence ISC.
+(`src/icons.js`, et `src/more-icons.js` pour ceux qu'on trouve par la recherche, chargé seulement dans les paramètres) viennent de [Lucide](https://lucide.dev), licence ISC.
+Une icône de `more-icons.js` a aussi son dessin dans `drawings: { idCatégorie: [nom, couleur, dessin] }`, pour s'afficher dès l'ouverture.
 
 L'avatar d'une personne est dans `foyer/reglages`, `avatars: { f: nom, a: nom }`. Absent ou vide, son initiale s'affiche. Les dessins
 (`public/avatar-*.svg`) viennent de [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), licence MIT.
